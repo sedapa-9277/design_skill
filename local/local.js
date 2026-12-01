@@ -1853,8 +1853,8 @@
     $("lastBackup").textContent = lb
       ? `${label(ymd(new Date(lb)), true)} (${ago <= 0 ? L("오늘", "today") : L(`${ago}일 전`, `${ago} day${ago === 1 ? "" : "s"} ago`)})`
       : L("아직 없음", "Never");
-    $("persistState").textContent = S.persisted === true ? L("보호됨 (브라우저가 임의로 지우지 않음)", "Protected (the browser won't clear it on its own)")
-      : S.persisted === false ? L("보호 안 됨 (공간이 부족하면 지워질 수 있음)", "Not protected (may be cleared when space runs low)") : L("확인할 수 없음", "Unknown");
+    $("persistState").textContent = S.persisted === true ? L("보호됨 (자동 삭제 안 됨)", "Protected (won't be auto-cleared)")
+      : S.persisted === false ? L("보호 안 됨 (지워질 수 있음)", "Not protected (may be cleared)") : L("확인할 수 없음", "Unknown");
     $("persistState").classList.toggle("warn", S.persisted === false);
     // 알림 주기가 지나도록 백업하지 않았으면: 마지막 백업 날짜를 경고색으로, 위에 알림줄
     // 한 번도 안 했으면 가장 먼저 등록한 회원 날짜부터 센다 (처음 쓰자마자 알림이 뜨지 않게)
@@ -3522,7 +3522,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 86; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 87; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
