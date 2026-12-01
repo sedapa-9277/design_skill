@@ -1861,7 +1861,6 @@ body.past-locked .att .cell, body.past-locked .att .all-link, body.past-locked .
   box-shadow: 0 2px 6px #00000033, inset 0 1px 0 #ffffff14;
 }
 .picker-head .btn-ghost:active { box-shadow: 0 1px 2px #00000033; transform: translateY(1px); }
-.picker-head .only-in[aria-pressed="true"] { background: var(--pitch); border-color: var(--pitch); color: var(--chalk); }
 
 /* 통계 아래 설명: 항목마다 한 줄씩 */
 .stats-note { line-height: 1.6; }
