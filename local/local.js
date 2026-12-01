@@ -1621,13 +1621,12 @@
     const text = JSON.stringify(snapshot(), null, 1);
     const name = `${L("출석부_백업", "lineup_backup")}_${ymd(new Date())}.json`;
     const blob = new Blob([text], { type: "application/json" });
-    // 안드로이드 크롬은 .json 파일 공유를 막으므로, 막히면 같은 내용을 .txt로 공유한다
+    // 안드로이드 크롬은 .json 파일 공유를 막는데, canShare()는 파일 종류를 보지 않아 true를 돌려준다.
+    // 그래서 공유는 항상 같은 내용의 .txt로 한다 (불러오기는 .txt도 받는다)
     let shareFile = null;
     try {
-      const asJson = new File([blob], name, { type: "application/json" });
       const asText = new File([text], name.replace(/\.json$/, ".txt"), { type: "text/plain" });
-      if (navigator.canShare?.({ files: [asJson] })) shareFile = asJson;
-      else if (navigator.canShare?.({ files: [asText] })) shareFile = asText;
+      if (navigator.canShare?.({ files: [asText] })) shareFile = asText;
     } catch (e) { shareFile = null; }
     backup = { blob, name, shareFile };
     $("backupModalTitle").textContent = name;
@@ -3397,7 +3396,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 79; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 80; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
