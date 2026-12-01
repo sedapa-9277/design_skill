@@ -1660,6 +1660,73 @@
     toast(L("백업 파일을 저장했습니다. 휴대폰은 '다운로드' 또는 '파일' 앱에서 찾을 수 있습니다.", "Backup saved. On a phone, look in the Downloads or Files app."));
   }
 
+  // ---------- 명단 붙여넣기로 출석 체크 ----------
+  // 한 줄에 한 명(쉼표로 이어 써도 됨). 앞의 순서 번호·기호, 띄어쓰기, 괄호 속 메모는 무시하고 이름을 맞춘다.
+  // 다른 팀 회원도 찾아서 체크한다 (출석 기록에는 팀이 없어 그 팀 출석체크에 그대로 보인다)
+  const nameKey = (s) => String(s).normalize("NFC").replace(/\([^)]*\)|\[[^\]]*\]/g, "").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+  function parseRoster(text) {
+    const memberByKey = new Map(); // key → [id…] (같은 key가 둘 이상이면 누구인지 모르므로 못 찾음으로)
+    for (const [id, m] of S.members) {
+      if (m.active === false) continue;
+      const k = nameKey(m.name);
+      if (k) memberByKey.set(k, [...(memberByKey.get(k) || []), id]);
+    }
+    const found = [];      // [id] 새로 체크할 회원
+    const already = [];    // [id] 이미 출석
+    const missing = [];    // 못 찾은 이름 (적힌 그대로)
+    const seen = new Set();
+    for (const raw of String(text).split(/[\r\n,，、]+/)) {
+      // 앞의 번호·목록 기호: "1.", "1)", "01 -", "①", "•", "-" 등
+      const line = raw.replace(/^[\s\d０-９①-⑳.)\]:：\-–—·•*#~>]+/u, "").trim();
+      const k = nameKey(line);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      const ids = memberByKey.get(k);
+      if (!ids || ids.length !== 1) { missing.push(line); continue; }
+      (attendedDay(S.date, ids[0]) ? already : found).push(ids[0]);
+    }
+    return { found, already, missing };
+  }
+
+  function renderPasteResult() {
+    const { found, already, missing } = parseRoster($("pasteInput").value);
+    const who = (ids) => ids.map((id) => {
+      const m = S.members.get(id);
+      return m.team === S.team ? esc(m.name) : `${esc(m.name)} <span class="pr-team">(${esc(tn(m.team))})</span>`;
+    }).join(", ");
+    const parts = [];
+    if (found.length) parts.push(`<p class="pr-ok"><span class="pr-label">${L(`체크할 회원 ${found.length}명`, `To check in: ${found.length}`)}</span> · ${who(found)}</p>`);
+    if (already.length) parts.push(`<p><span class="pr-label">${L(`이미 출석 ${already.length}명`, `Already in: ${already.length}`)}</span> · ${who(already)}</p>`);
+    if (missing.length) parts.push(`<p class="pr-miss"><span class="pr-label">${L(`못 찾은 이름 ${missing.length}개`, `Not found: ${missing.length}`)}</span> · ${missing.map(esc).join(", ")}</p>`);
+    $("pasteResult").innerHTML = parts.join("");
+    $("pasteOk").disabled = !found.length;
+    $("pasteOk").textContent = found.length ? L(`${found.length}명 출석 체크`, `Check in ${found.length}`) : L("출석 체크", "Check in");
+  }
+
+  function openPaste() {
+    $("pasteInput").value = "";
+    renderPasteResult();
+    $("pasteModal").hidden = false;
+    document.body.classList.add("modal-open");
+    $("pasteInput").focus();
+  }
+  function closePaste() {
+    $("pasteModal").hidden = true;
+    document.body.classList.remove("modal-open");
+  }
+  async function applyPaste() {
+    const { found } = parseRoster($("pasteInput").value);
+    if (!found.length || guardPast()) return;
+    const others = found.filter((id) => S.members.get(id).team !== S.team).length;
+    const date = S.date;
+    closePaste();
+    // 체크한 결과가 보이도록 출석체크 탭으로 바꾼다
+    if (S.attMode !== "day") setAttMode("day");
+    await write(() => { for (const id of found) dbSetAttendance(date, id, [1], true); },
+      others ? L(`${found.length}명을 출석 체크했습니다 (다른 팀 ${others}명 포함).`, `Checked in ${found.length} (${others} from other teams).`)
+             : L(`${found.length}명을 출석 체크했습니다.`, `Checked in ${found.length}.`));
+  }
+
   async function shareBackup() {
     if (!backup?.shareFile) return;
     try {
@@ -3082,6 +3149,12 @@
   $("backupModal").addEventListener("click", (e) => { if (e.target === $("backupModal")) closeBackup(); });
   $("importBtn").addEventListener("click", () => { $("importFile").value = ""; $("importFile").click(); });
   $("importFile").addEventListener("change", (e) => { const f = e.target.files?.[0]; if (f) importBackupFile(f); });
+  $("pasteBtn").addEventListener("click", openPaste);
+  $("pasteClose").addEventListener("click", closePaste);
+  $("pasteCancel").addEventListener("click", closePaste);
+  $("pasteOk").addEventListener("click", applyPaste);
+  $("pasteInput").addEventListener("input", renderPasteResult);
+  $("pasteModal").addEventListener("click", (e) => { if (e.target === $("pasteModal")) closePaste(); });
   $("askOk").addEventListener("click", () => closeAsk(true));
   $("askCancel").addEventListener("click", () => closeAsk(false));
   $("askModal").addEventListener("click", (e) => { if (e.target === $("askModal")) closeAsk(false); });
@@ -3089,6 +3162,7 @@
     if (e.key !== "Escape") return;
     if (!$("askModal").hidden) closeAsk(false);
     else if (!$("backupModal").hidden) closeBackup();
+    else if (!$("pasteModal").hidden) closePaste();
   });
 
   // ---------- 설정: 언어 · 화면 모드 ----------
@@ -3396,7 +3470,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 81; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 82; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
@@ -3504,6 +3578,7 @@
     if (!$("ossModal").hidden) { closeOss(); return true; }
     if (!$("imgModal").hidden) { closeImageModal(); return true; }
     if (!$("backupModal").hidden) { closeBackup(); return true; }
+    if (!$("pasteModal").hidden) { closePaste(); return true; }
     if (!$("setModal").hidden) { closeSettings(); return true; }
     if (!$("calModal").hidden) { closeCalendar(); return true; }
     if (S.pickSlot !== null) { S.pickSlot = null; renderLineup(); return true; }

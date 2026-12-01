@@ -956,6 +956,30 @@ body.modal-open { overflow: hidden; }
   font-size: .85rem;
 }
 .img-tip b { color: var(--pitch); }
+
+/* ---- 명단 붙여넣기 ---- */
+.paste-row { justify-content: center; }
+.paste-card { grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
+.paste-input {
+  width: 100%;
+  min-height: 130px;
+  resize: vertical;
+  font: inherit;
+  font-size: 16px; /* 16px보다 작으면 아이폰이 화면을 확대한다 */
+  line-height: 1.4;
+  background: var(--surface-2);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.paste-result { min-height: 0; overflow: auto; font-size: .85rem; line-height: 1.5; }
+.paste-result:empty { display: none; }
+.paste-result p { margin: 0 0 6px; }
+.paste-result .pr-label { font-weight: 700; }
+.paste-result .pr-ok .pr-label { color: var(--pitch); }
+.paste-result .pr-miss .pr-label { color: var(--danger); }
+.paste-result .pr-team { color: var(--muted); font-size: .78rem; }
 .img-wrap { min-height: 0; overflow: auto; display: grid; place-items: center; }
 .img-wrap img {
   display: block;
