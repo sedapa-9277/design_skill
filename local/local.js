@@ -1671,28 +1671,43 @@
       const k = nameKey(m.name);
       if (k) memberByKey.set(k, [...(memberByKey.get(k) || []), id]);
     }
+    // 이름 뒤에 붙은 말("홍길동님", "홍길동 늦참", "홍길동✅", "홍길동 2경기만")도 알아보도록,
+    // 딱 맞는 이름이 없으면 그 줄이 회원 이름으로 "시작"하는지 본다 (가장 긴 이름 우선, 두 글자 이상만)
+    const keysByLen = [...memberByKey.keys()].filter((k) => k.length >= 2).sort((a, b) => b.length - a.length);
+    const lookup = (k) => {
+      if (memberByKey.has(k)) return { ids: memberByKey.get(k), fuzzy: false };
+      const hit = keysByLen.find((mk) => k.startsWith(mk));
+      return hit ? { ids: memberByKey.get(hit), fuzzy: true } : null;
+    };
     const found = [];      // [id] 새로 체크할 회원
     const already = [];    // [id] 이미 출석
     const missing = [];    // 못 찾은 이름 (적힌 그대로)
-    const seen = new Set();
+    const loose = new Map(); // id → 적힌 그대로 (이름 뒤에 다른 말이 붙어 있던 줄)
+    const seenIds = new Set();
     for (const raw of String(text).split(/[\r\n,，、]+/)) {
       // 앞의 번호·목록 기호: "1.", "1)", "01 -", "①", "•", "-" 등
       const line = raw.replace(/^[\s\d０-９①-⑳.)\]:：\-–—·•*#~>]+/u, "").trim();
       const k = nameKey(line);
-      if (!k || seen.has(k)) continue;
-      seen.add(k);
-      const ids = memberByKey.get(k);
-      if (!ids || ids.length !== 1) { missing.push(line); continue; }
-      (attendedDay(S.date, ids[0]) ? already : found).push(ids[0]);
+      if (!k) continue;
+      const hit = lookup(k);
+      if (!hit || hit.ids.length !== 1) { if (!missing.includes(line)) missing.push(line); continue; }
+      const id = hit.ids[0];
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
+      if (hit.fuzzy) loose.set(id, line);
+      (attendedDay(S.date, id) ? already : found).push(id);
     }
-    return { found, already, missing };
+    return { found, already, missing, loose };
   }
 
   function renderPasteResult() {
-    const { found, already, missing } = parseRoster($("pasteInput").value);
+    const { found, already, missing, loose } = parseRoster($("pasteInput").value);
     const who = (ids) => ids.map((id) => {
       const m = S.members.get(id);
-      return m.team === S.team ? esc(m.name) : `${esc(m.name)} <span class="pr-team">(${esc(tn(m.team))})</span>`;
+      const team = m.team === S.team ? "" : ` <span class="pr-team">(${esc(tn(m.team))})</span>`;
+      // 이름 뒤에 다른 말이 붙어 있던 줄은 어떤 줄을 이 회원으로 읽었는지 보여 준다
+      const src = loose.has(id) ? ` <span class="pr-team">← ${esc(loose.get(id))}</span>` : "";
+      return `${esc(m.name)}${team}${src}`;
     }).join(", ");
     const parts = [];
     if (found.length) parts.push(`<p class="pr-ok"><span class="pr-label">${L(`체크할 회원 ${found.length}명`, `To check in: ${found.length}`)}</span> · ${who(found)}</p>`);
@@ -3470,7 +3485,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 82; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 83; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
