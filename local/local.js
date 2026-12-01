@@ -96,6 +96,7 @@
     recentShown: 5,           // 상단 "최근 모임"에 보이는 날짜 수 (설정에서 1~7)
     attMode: "game",          // 출석 방식: game = 경기별 출석체크, day = 출석체크(그날 한 칸)
     absentN: 3,             // 포지션 회원 고르기에서 "최근 N번 모임 불참"으로 나누는 N (설정에서 1~5)
+    pickOnlyIn: false,        // 포지션 회원 고르기에서 그날 출석체크한 회원만 보기
   };
 
   function ymd(d) {
@@ -2063,6 +2064,19 @@
     const actions = document.createElement("div");
     actions.style.display = "flex";
     actions.style.gap = "6px";
+    // 그날 출석체크한 회원만 보기 (켜고 끈 상태는 이 폰에 기억)
+    const onlyIn = document.createElement("button");
+    onlyIn.type = "button";
+    onlyIn.className = "btn-ghost only-in";
+    onlyIn.setAttribute("aria-pressed", S.pickOnlyIn);
+    onlyIn.textContent = L("출석자만", "Checked in only");
+    onlyIn.title = L("오늘 출석체크한 회원만 보여 줍니다", "Show only members checked in today");
+    onlyIn.addEventListener("click", () => {
+      S.pickOnlyIn = !S.pickOnlyIn;
+      try { localStorage.setItem(PICK_ONLY_KEY, S.pickOnlyIn ? "1" : "0"); } catch (e) { /* 저장 불가 시 이번만 */ }
+      renderLineup();
+    });
+    actions.append(onlyIn);
     if (cur) {
       const clr = document.createElement("button");
       clr.className = "btn-ghost";
@@ -2086,8 +2100,10 @@
     const order = (a, b) => (placedAt.has(a[0]) - placedAt.has(b[0])) || a[1].name.localeCompare(b[1].name, "ko");
     // 부상자는 맨 아래 따로 (이미 이 경기에 넣은 사람은 제외)
     const hurt = ([id]) => isInjured(id) && !placedAt.has(id);
-    const all = activeMembers().filter((e) => !hurt(e));
-    const injured = activeMembers().filter(hurt);
+    // "출석자만"이면 그날 출석체크한 회원과 이미 이 경기에 넣은 회원만
+    const shown = activeMembers().filter(([id]) => !S.pickOnlyIn || attendedDay(S.date, id) || placedAt.has(id));
+    const all = shown.filter((e) => !hurt(e));
+    const injured = shown.filter(hurt);
     // 출석체크 방식이면 오늘 출석한 회원을 먼저, 미출석자는 구분선 아래로 (넣으면 출석도 함께 체크된다).
     // 경기별 방식이면 예전처럼 최근 N번 모임에 안 나온 회원을 아래로
     const dayMode = S.attMode === "day";
@@ -2130,7 +2146,9 @@
     if (!members.length) {
       const p = document.createElement("div");
       p.className = "picker-empty";
-      p.textContent = L("등록된 회원이 없습니다. 회원 관리에서 회원을 추가해 주세요.", "No members yet. Add members in the Members tab.");
+      p.textContent = S.pickOnlyIn && activeMembers().length
+        ? L("오늘 출석체크한 회원이 없습니다. '출석자만'을 다시 누르면 모든 회원이 보입니다.", "No one is checked in today. Tap 'Checked in only' again to see all members.")
+        : L("등록된 회원이 없습니다. 회원 관리에서 회원을 추가해 주세요.", "No members yet. Add members in the Members tab.");
       list.append(p);
     }
     picker.append(sum, head, list);
@@ -2168,6 +2186,7 @@
 
   // ---------- 출석 방식: "game" = 경기별 출석체크(경기마다), "day" = 출석체크(그날 한 칸) ----------
   const ATTMODE_KEY = "soccer-local-attmode";
+  const PICK_ONLY_KEY = "soccer-local-pickonlyin";
   function attendedDay(date, mid) { return GAMES.some((g) => attended(date, mid, g)); }
   function setAttMode(v) {
     S.attMode = v === "day" ? "day" : "game";
@@ -3500,7 +3519,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 84; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 85; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
@@ -3630,6 +3649,7 @@
   try { const n = Number(localStorage.getItem(ABSENT_KEY)); if (n >= 1) S.absentN = Math.min(5, Math.round(n)); } catch (e) { /* 기본 3번 */ }
   try { const n = Number(localStorage.getItem(RECENT_KEY)); if (n >= 1) S.recentShown = Math.min(7, Math.round(n)); } catch (e) { /* 기본 5개 */ }
   try { if (localStorage.getItem(ATTMODE_KEY) === "day") S.attMode = "day"; } catch (e) { /* 기본은 경기별 */ }
+  try { S.pickOnlyIn = localStorage.getItem(PICK_ONLY_KEY) === "1"; } catch (e) { /* 기본은 모두 보기 */ }
   // 팀: 주소의 #faith/#hope/#love → 이 브라우저에서 마지막으로 고른 팀 → 믿음팀
   let savedTeam = null;
   try { savedTeam = localStorage.getItem(TEAM_KEY); } catch (e) { savedTeam = null; }
