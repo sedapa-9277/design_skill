@@ -956,6 +956,8 @@ body.modal-open { overflow: hidden; }
   font-size: .85rem;
 }
 .img-tip b { color: var(--pitch); }
+/* 안내 문구가 없을 때(아이폰 외): 그림 칸이 남는 높이를 차지하게 */
+.img-card.no-tip { grid-template-rows: auto minmax(0, 1fr) auto; }
 
 /* ---- 명단 붙여넣기 ---- */
 .paste-row { justify-content: center; }

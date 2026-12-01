@@ -1173,11 +1173,14 @@
         line.append(vs, ` ${opp}`);
         head.append(line);
       }
-      $("imgTip").innerHTML = !touch
-        ? L("<b>파일로 저장</b>을 누르면 PNG 파일로 내려받습니다.", "Tap <b>Save file</b> to download a PNG file.")
-        : ios
-          ? L("그림을 <b>길게 눌러</b> <b>'사진 앱에 저장'</b>을 고르세요.", "<b>Press and hold</b> the image, then choose <b>'Save to Photos'</b>.")
-          : L("그림을 <b>길게 눌러</b> <b>'이미지 다운로드'</b>를 고르면 갤러리에 저장됩니다.", "<b>Press and hold</b> the image and choose <b>'Download image'</b> to save it to your gallery.");
+      // 안내는 아이폰에서만: '파일로 저장'은 '파일' 앱에 들어가므로, 사진 앱에 넣는 법을 알려 준다.
+      // 안드로이드·PC는 '파일로 저장'이면 충분해 안내를 숨기고 그림을 크게 보여 준다
+      const showTip = touch && ios;
+      $("imgTip").hidden = !showTip;
+      $("imgTip").closest(".img-card").classList.toggle("no-tip", !showTip);
+      $("imgTip").innerHTML = showTip
+        ? L("사진 앱에 넣으려면 그림을 <b>길게 눌러</b> <b>'사진 앱에 저장'</b>을 고르세요.", "To add it to Photos, <b>press and hold</b> the image and choose <b>'Save to Photos'</b>.")
+        : "";
       const file = new File([blob], name, { type: "image/png" });
       $("imgShareBtn").hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
       $("imgModal").hidden = false;
@@ -3519,7 +3522,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 85; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 86; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
