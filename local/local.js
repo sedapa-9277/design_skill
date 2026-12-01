@@ -1663,7 +1663,19 @@
   // ---------- 명단 붙여넣기로 출석 체크 ----------
   // 한 줄에 한 명(쉼표로 이어 써도 됨). 앞의 순서 번호·기호, 띄어쓰기, 괄호 속 메모는 무시하고 이름을 맞춘다.
   // 다른 팀 회원도 찾아서 체크한다 (출석 기록에는 팀이 없어 그 팀 출석체크에 그대로 보인다)
-  const nameKey = (s) => String(s).normalize("NFC").replace(/\([^)]*\)|\[[^\]]*\]/g, "").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+  // 영어 이름: 대소문자·악센트(José = Jose)·전각 글자를 구분하지 않는다 (한글은 분해했다가 다시 합쳐 그대로)
+  const nameNorm = (s) => String(s).normalize("NFKD").replace(/\p{M}/gu, "").normalize("NFC")
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, "").toLowerCase();
+  const nameKey = (s) => nameNorm(s).replace(/[^\p{L}\p{N}]/gu, "");
+  // 앞에서 글자·숫자 n개를 지난 바로 다음 글자 ("sam late"에서 3개 → " ")
+  function charAfter(norm, n) {
+    let c = 0;
+    for (const ch of norm) {
+      if (c === n) return ch;
+      if (/[\p{L}\p{N}]/u.test(ch)) c++;
+    }
+    return "";
+  }
   function parseRoster(text) {
     const memberByKey = new Map(); // key → [id…] (같은 key가 둘 이상이면 누구인지 모르므로 못 찾음으로)
     for (const [id, m] of S.members) {
@@ -1674,9 +1686,12 @@
     // 이름 뒤에 붙은 말("홍길동님", "홍길동 늦참", "홍길동✅", "홍길동 2경기만")도 알아보도록,
     // 딱 맞는 이름이 없으면 그 줄이 회원 이름으로 "시작"하는지 본다 (가장 긴 이름 우선, 두 글자 이상만)
     const keysByLen = [...memberByKey.keys()].filter((k) => k.length >= 2).sort((a, b) => b.length - a.length);
-    const lookup = (k) => {
+    // 영어는 이름이 단어 중간에서 끝나면 안 된다: "Sam"이 "Samantha"·"Samuel"에 걸리지 않게
+    // (바로 뒤가 띄어쓰기·기호·한글·숫자면 OK: "Sam late", "Sam✅", "Sam님")
+    const lookup = (k, line) => {
       if (memberByKey.has(k)) return { ids: memberByKey.get(k), fuzzy: false };
-      const hit = keysByLen.find((mk) => k.startsWith(mk));
+      const norm = nameNorm(line);
+      const hit = keysByLen.find((mk) => k.startsWith(mk) && !/\p{Script=Latin}/u.test(charAfter(norm, mk.length)));
       return hit ? { ids: memberByKey.get(hit), fuzzy: true } : null;
     };
     const found = [];      // [id] 새로 체크할 회원
@@ -1689,7 +1704,7 @@
       const line = raw.replace(/^[\s\d０-９①-⑳.)\]:：\-–—·•*#~>]+/u, "").trim();
       const k = nameKey(line);
       if (!k) continue;
-      const hit = lookup(k);
+      const hit = lookup(k, line);
       if (!hit || hit.ids.length !== 1) { if (!missing.includes(line)) missing.push(line); continue; }
       const id = hit.ids[0];
       if (seenIds.has(id)) continue;
@@ -3485,7 +3500,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 83; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 84; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
