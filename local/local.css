@@ -911,6 +911,14 @@ html, body { overscroll-behavior-y: none; }
 /* 출석 화면: 제목 줄 오른쪽 (지난 날짜 수정 버튼이 보이면 그 옆) */
 .panel-head .save-img { order: 2; margin-left: auto; }
 .panel-head .edit-lock:not([hidden]) ~ .save-img { margin-left: 0; }
+/* 출석 화면: 명단 붙여넣기 · 그림 저장 묶음. 넓은 화면은 제목 줄 오른쪽,
+   휴대폰은 제목 아래 한 줄을 둘이 반씩 (제목 길이·수정 버튼과 상관없이 늘 같은 모양) */
+.panel-head .head-actions { order: 2; margin-left: auto; display: flex; gap: 8px; }
+.panel-head .head-actions .save-img { order: 0; margin-left: 0; }
+@media (max-width: 860px) {
+  .panel-head .head-actions { flex-basis: 100%; }
+  .panel-head .head-actions .save-img { flex: 1; justify-content: center; }
+}
 
 /* 요약 제목 옆 날짜, 통계 이름 아래 등록일 */
 .sum-date { margin-left: 4px; font-size: .82rem; font-weight: 500; color: var(--muted); }
@@ -960,7 +968,6 @@ body.modal-open { overflow: hidden; }
 .img-card.no-tip { grid-template-rows: auto minmax(0, 1fr) auto; }
 
 /* ---- 명단 붙여넣기 ---- */
-.paste-row { justify-content: center; }
 .paste-card { grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
 .paste-input {
   width: 100%;
