@@ -966,6 +966,11 @@ body.modal-open { overflow: hidden; }
 .img-tip b { color: var(--pitch); }
 /* 안내 문구가 없을 때(아이폰 외): 그림 칸이 남는 높이를 차지하게 */
 .img-card.no-tip { grid-template-rows: auto minmax(0, 1fr) auto; }
+/* 그림 미리보기 창: 줄 수(전체/출석자만 선택, 안내)가 바뀌므로 세로 flex로 그림 칸이 남는 높이를 차지 */
+#imgModal .img-card { display: flex; flex-direction: column; }
+#imgModal .img-wrap { flex: 1 1 auto; }
+.seg.img-filter { display: flex; width: 100%; }
+.seg.img-filter button { flex: 1; padding: 8px 0; font-size: .88rem; }
 
 /* ---- 명단 붙여넣기 ---- */
 .paste-card { grid-template-rows: auto auto auto minmax(0, 1fr) auto; }

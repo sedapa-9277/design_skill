@@ -982,14 +982,16 @@
 
   // 출석판 그림: 회원별 줄에 출석판에 보이는 경기만큼 동그라미 (포지션이 있으면 포지션 이름)
   async function drawAttendanceImage() {
-    const list = activeMembers();
+    const all = activeMembers();
     // 출석체크 방식이면 "출석" 한 칸만 (경기별이면 보이는 경기만큼)
     const dayMode = S.attMode === "day";
     const games = dayMode ? [0] : visibleGames();
     const isOn = (id, g) => (dayMode ? attendedDay(S.date, id) : attended(S.date, id, g));
     const subAt = (id, g) => !dayMode && isSub(S.date, id, g);
     const posAt = (id, g) => (dayMode ? null : posLabel(S.date, id, g)); // 출석체크 그림은 늘 축구공(체크)
-    const present = list.filter(([id]) => attendedDay(S.date, id)).length;
+    const present = all.filter(([id]) => attendedDay(S.date, id)).length;
+    // 경기별 그림에서 "출석자만"을 고르면 보이는 경기 중 하나라도 체크(교체 포함)된 회원만
+    const list = !dayMode && attImgOnlyIn ? all.filter(([id]) => games.some((g) => isOn(id, g))) : all;
 
     const W = 1080, PAD = 22, HEAD = 190, TH = 70, FOOT = 70, GAP = 24;
     // 출석체크 방식은 칸이 하나라 여백이 많다: 회원이 많으면 두 줄(왼쪽·오른쪽)로 나눠 글씨를 키운다
@@ -1023,7 +1025,7 @@
     c.fillText(title, PAD, 92, W - PAD * 2);
     c.font = `500 32px ${BODY}`;
     c.fillStyle = "#b9d7c2";
-    c.fillText(`${label(S.date)}  ·  ${L(`참석 ${present}명 / ${list.length}명`, `Present ${present} / ${list.length}`)}`, PAD, 146, W - PAD * 2);
+    c.fillText(`${label(S.date)}  ·  ${L(`참석 ${present}명 / ${all.length}명`, `Present ${present} / ${all.length}`)}`, PAD, 146, W - PAD * 2);
 
     // 머리줄: 이름, 경기별 인원
     const colX = (bx, i) => bx + NAME_W + colW * i + colW / 2;
@@ -1146,6 +1148,17 @@
       `${tn(S.team)} · ${S.date} · ${L(`${g}경기`, `Game ${g}`)}`, opp);
   }
 
+  // 경기별 출석 그림에 넣을 회원: false = 전체, true = 출석자만 (마지막 선택을 기억)
+  const ATTIMG_KEY = "soccer-local-attimg";
+  let attImgOnlyIn = false;
+  try { attImgOnlyIn = localStorage.getItem(ATTIMG_KEY) === "in"; } catch (e) { /* 읽기 불가 시 전체 */ }
+  function setAttImgFilter(v) {
+    if ((v === "in") === attImgOnlyIn) return;
+    attImgOnlyIn = v === "in";
+    try { localStorage.setItem(ATTIMG_KEY, attImgOnlyIn ? "in" : "all"); } catch (e) { /* 저장 불가 시 이번만 적용 */ }
+    saveAttendanceImage(); // 열린 창의 그림을 다시 그린다
+  }
+
   function saveAttendanceImage() {
     if (S.mode !== "live") { toast(L("기록을 불러온 뒤에 다시 눌러 주세요.", "Please try again after records load.")); return; }
     if (!activeMembers().length) { toast(L("회원을 먼저 추가해 주세요.", "Add members first.")); return; }
@@ -1194,9 +1207,14 @@
         : "";
       const file = new File([blob], name, { type: "image/png" });
       $("imgShareBtn").hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
+      // 전체/출석자만 선택은 경기별 출석 그림에서만
+      $("imgFilterSeg").hidden = !(draw === drawAttendanceImage && S.attMode !== "day");
+      document.querySelectorAll("#imgFilterSeg [data-imgfilter]").forEach((b) =>
+        b.setAttribute("aria-pressed", (b.dataset.imgfilter === "in") === attImgOnlyIn));
+      const wasOpen = !$("imgModal").hidden; // 선택을 바꿔 다시 그릴 때는 포커스를 옮기지 않는다
       $("imgModal").hidden = false;
       document.body.classList.add("modal-open");
-      $("imgCloseBtn").focus();
+      if (!wasOpen) $("imgCloseBtn").focus();
     } catch (e) {
       toast(L("그림을 만들지 못했습니다. 다시 눌러 주세요.", "Couldn't create the image. Please try again."));
     } finally {
@@ -3161,6 +3179,7 @@
   $("imgCloseBtn").addEventListener("click", closeImageModal);
   $("imgDownloadBtn").addEventListener("click", downloadShot);
   $("imgShareBtn").addEventListener("click", shareShot);
+  $("imgFilterSeg").addEventListener("click", (e) => { const b = e.target.closest("[data-imgfilter]"); if (b) setAttImgFilter(b.dataset.imgfilter); });
   $("imgModal").addEventListener("click", (e) => { if (e.target === $("imgModal")) closeImageModal(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("imgModal").hidden) closeImageModal(); });
 
@@ -3515,7 +3534,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 90; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 91; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
