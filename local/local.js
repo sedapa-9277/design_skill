@@ -991,10 +991,17 @@
     const posAt = (id, g) => (dayMode ? null : posLabel(S.date, id, g)); // 출석체크 그림은 늘 축구공(체크)
     const present = list.filter(([id]) => attendedDay(S.date, id)).length;
 
-    const W = 1080, PAD = 22, HEAD = 190, TH = 70, ROW = 66, FOOT = 70;
-    const H = HEAD + TH + ROW * list.length + FOOT;
-    const NAME_W = 330;
-    const colW = (W - PAD * 2 - NAME_W) / games.length;
+    const W = 1080, PAD = 22, HEAD = 190, TH = 70, FOOT = 70, GAP = 24;
+    // 출석체크 방식은 칸이 하나라 여백이 많다: 회원이 많으면 두 줄(왼쪽·오른쪽)로 나눠 글씨를 키운다
+    const BLOCKS = dayMode && list.length >= 6 ? 2 : 1;
+    const ROW = BLOCKS > 1 ? 74 : 66;
+    const NAME_FONT = BLOCKS > 1 ? 38 : 32;
+    const perBlock = Math.ceil(list.length / BLOCKS);
+    const H = HEAD + TH + ROW * perBlock + FOOT;
+    const BW = (W - PAD * 2 - GAP * (BLOCKS - 1)) / BLOCKS;
+    const blockX = (b) => PAD + (BW + GAP) * b;
+    const NAME_W = BLOCKS > 1 ? BW - 120 : 330;
+    const colW = (BW - NAME_W) / games.length;
     const cv = document.createElement("canvas");
     cv.width = W;
     cv.height = H;
@@ -1019,52 +1026,58 @@
     c.fillText(`${label(S.date)}  ·  ${L(`참석 ${present}명 / ${list.length}명`, `Present ${present} / ${list.length}`)}`, PAD, 146, W - PAD * 2);
 
     // 머리줄: 이름, 경기별 인원
-    const colX = (i) => PAD + NAME_W + colW * i + colW / 2;
-    let y = HEAD;
-    c.fillStyle = "#1b3a26";
-    c.beginPath();
-    c.roundRect(PAD, y, W - PAD * 2, TH, 14);
-    c.fill();
-    c.textBaseline = "middle";
-    c.fillStyle = "#ffffff";
-    c.textAlign = "left";
-    c.font = `700 30px ${BODY}`;
-    c.fillText(L("이름", "Name"), PAD + 22, y + TH / 2);
-    c.textAlign = "center";
-    games.forEach((g, i) => {
-      const n = list.filter(([id]) => isOn(id, g)).length;
-      c.font = `700 28px ${BODY}`;
+    const colX = (bx, i) => bx + NAME_W + colW * i + colW / 2;
+    for (let b = 0; b < BLOCKS; b++) {
+      const bx = blockX(b);
+      c.fillStyle = "#1b3a26";
+      c.beginPath();
+      c.roundRect(bx, HEAD, BW, TH, 14);
+      c.fill();
+      c.textBaseline = "middle";
       c.fillStyle = "#ffffff";
-      c.fillText(dayMode ? L("출석", "In") : L(`${g}경기`, `G${g}`), colX(i), y + TH / 2 - 11);
-      c.font = `500 22px ${BODY}`;
-      c.fillStyle = "#b9d7c2";
-      c.fillText(L(`${n}명`, `${n}`), colX(i), y + TH / 2 + 18);
-    });
-    y += TH;
+      c.textAlign = "left";
+      c.font = `700 30px ${BODY}`;
+      c.fillText(L("이름", "Name"), bx + 22, HEAD + TH / 2);
+      c.textAlign = "center";
+      games.forEach((g, i) => {
+        const n = list.filter(([id]) => isOn(id, g)).length;
+        c.font = `700 28px ${BODY}`;
+        c.fillStyle = "#ffffff";
+        // 두 줄로 나누면 인원은 위 제목줄에 있으니 "출석"만
+        if (BLOCKS > 1) { c.fillText(L("출석", "In"), colX(bx, i), HEAD + TH / 2); return; }
+        c.fillText(dayMode ? L("출석", "In") : L(`${g}경기`, `G${g}`), colX(bx, i), HEAD + TH / 2 - 11);
+        c.font = `500 22px ${BODY}`;
+        c.fillStyle = "#b9d7c2";
+        c.fillText(L(`${n}명`, `${n}`), colX(bx, i), HEAD + TH / 2 + 18);
+      });
+    }
 
-    // 회원 줄
-    const R = Math.min(25, colW * 0.32);
-    list.forEach(([id, m], r) => {
+    // 회원 줄 (두 줄이면 앞 절반은 왼쪽, 나머지는 오른쪽)
+    const R = Math.min(BLOCKS > 1 ? 28 : 25, colW * 0.32);
+    list.forEach(([id, m], idx) => {
+      const b = Math.floor(idx / perBlock), r = idx % perBlock;
+      const bx = blockX(b);
+      const y = HEAD + TH + ROW * r;
       if (r % 2) {
         c.fillStyle = "rgba(255,255,255,.04)";
-        c.fillRect(PAD, y, W - PAD * 2, ROW);
+        c.fillRect(bx, y, BW, ROW);
       }
       const cy = y + ROW / 2;
       const hurt = isInjured(id);
       c.textAlign = "left";
-      c.font = `700 32px ${BODY}`;
+      c.font = `700 ${NAME_FONT}px ${BODY}`;
       c.fillStyle = hurt ? "rgba(255,255,255,.5)" : "#ffffff";
       const nameMax = NAME_W - 30 - (hurt ? 64 : 0);
-      c.fillText(m.name, PAD + 22, cy + 1, nameMax);
+      c.fillText(m.name, bx + 22, cy + 1, nameMax);
       if (hurt) {
         const nw = Math.min(c.measureText(m.name).width, nameMax);
         c.font = `700 20px ${BODY}`;
         c.fillStyle = "#ff8a7a";
-        c.fillText(L("부상", "Inj."), PAD + 22 + nw + 10, cy + 2);
+        c.fillText(L("부상", "Inj."), bx + 22 + nw + 10, cy + 2);
       }
       c.textAlign = "center";
       games.forEach((g, i) => {
-        const cx = colX(i);
+        const cx = colX(bx, i);
         const on = isOn(id, g);
         const sub = on && subAt(id, g);
         const pos = on && !sub ? posAt(id, g) : null;
@@ -1105,12 +1118,11 @@
           c.stroke();
         }
       });
-      y += ROW;
       c.strokeStyle = "rgba(255,255,255,.08)";
       c.lineWidth = 1;
       c.beginPath();
-      c.moveTo(PAD, y);
-      c.lineTo(W - PAD, y);
+      c.moveTo(bx, y + ROW);
+      c.lineTo(bx + BW, y + ROW);
       c.stroke();
     });
 
@@ -3503,7 +3515,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 89; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 90; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
