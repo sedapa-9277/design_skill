@@ -92,7 +92,7 @@
 
   <section class="panel view" data-view="lineup" aria-labelledby="lineupTitle">
     <div class="panel-head">
-      <h2 id="lineupTitle" data-en="Lineup">포지션 배치</h2>
+      <h2 id="lineupTitle"><span data-en="Lineup">포지션 배치</span> <span class="sum-date game-date"></span></h2>
       <!-- 지난 날짜는 이 버튼을 눌러야 고칠 수 있다 (내용은 local.js가 채움) -->
       <button type="button" class="edit-lock" data-edit-lock hidden></button>
       <span class="muted head-note" data-en="Placing a member in a position checks their attendance for that game">포지션에 넣은 회원은 그 경기 출석이 자동으로 체크됩니다</span>
@@ -127,7 +127,7 @@
   <div class="main">
     <section class="panel view" data-view="check">
       <div class="panel-head">
-        <h2><span id="attTitle">경기별 출석 체크</span> <span class="sum-date" id="attDate"></span></h2>
+        <h2><span id="attTitle">경기별 출석 체크</span> <span class="sum-date game-date"></span></h2>
         <button type="button" class="edit-lock" data-edit-lock hidden></button>
         <!-- 명단 붙여넣기(카톡 등에서 복사한 명단으로 한 번에 출석 체크) · 그림 저장: 함께 묶어 같이 줄바꿈 -->
         <div class="head-actions">
@@ -338,7 +338,7 @@
 <div class="img-modal" id="pasteModal" hidden role="dialog" aria-modal="true" aria-labelledby="pasteTitle">
   <div class="img-card paste-card">
     <div class="img-head">
-      <b id="pasteTitle" data-en="Paste a name list">명단 붙여넣기</b>
+      <b id="pasteTitle"><span data-en="Paste a name list">명단 붙여넣기</span> <span class="sum-date game-date"></span></b>
       <button type="button" class="btn-ghost" id="pasteClose" data-en="Close">닫기</button>
     </div>
     <p class="img-tip paste-tip" data-en="Paste one name per line.&lt;br&gt;Numbers, spaces and notes after names are ignored.&lt;br&gt;Members of other teams are checked in too.">한 줄에 한 명씩 붙여 넣으세요.<br>순서 번호·띄어쓰기·이름 뒤 메모는 무시합니다.<br>다른 팀 회원도 함께 체크됩니다.</p>
@@ -840,6 +840,6 @@
 <div class="toast" id="toast" hidden></div>
 
 <script src="quiz.js?v=2"></script>
-<script src="local.js?v=82"></script>
+<script src="local.js?v=83"></script>
 </body>
 </html>

@@ -2247,9 +2247,10 @@
     const day = S.attMode === "day";
     document.querySelectorAll("#attModeSeg [data-attmode]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.attmode === S.attMode));
     $("attTitle").textContent = day ? L("출석 체크", "Attendance") : L("경기별 출석 체크", "Attendance by game");
-    // 위 달력에서 고른 날짜 (이 날짜에 출석이 저장된다)
+    // 위 달력에서 고른 날짜 (출석·포지션이 이 날짜에 저장된다): 출석·포지션 제목과 명단 붙여넣기 창에 보여 준다
     const d = parseYmd(S.date);
-    $("attDate").textContent = L(`경기 날짜 : ${d.getMonth() + 1}월 ${d.getDate()}일`, `Date: ${MON_EN[d.getMonth()]} ${d.getDate()}`);
+    const dateText = L(`경기 날짜 : ${d.getMonth() + 1}월 ${d.getDate()}일`, `Date: ${MON_EN[d.getMonth()]} ${d.getDate()}`);
+    document.querySelectorAll(".game-date").forEach((el) => { el.textContent = dateText; });
     $("attNote").textContent = day
       ? L("이름 옆 동그라미를 누르면 오늘 출석으로 표시됩니다", "Tap the circle to mark that member present today")
       : L("동그라미를 누르면 해당 경기 참석으로 표시됩니다", "Tap a circle to mark that member present for the game");
@@ -3612,7 +3613,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 93; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 94; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
