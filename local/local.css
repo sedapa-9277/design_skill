@@ -2004,3 +2004,11 @@ body.past-locked .att .cell, body.past-locked .att .all-link, body.past-locked .
 .pick.placed, .pick.current { padding-left: 9px; padding-right: 9px; }
 .pick.placed small, .pick.current small,
 :root[data-poscolor] .pick.placed small, :root[data-poscolor] .pick.current small { margin-left: 3px; padding: 0 4px; font-size: .68rem; vertical-align: 1px; }
+
+/* 설정 창: 스크롤이 덜 길도록 메뉴 사이 간격과 버튼 높이를 줄인다 */
+.set-card { gap: 10px; }
+.set-card .set-group { gap: 5px; }
+.set-card .seg button { padding: 7px 0; }
+.set-card .num-seg button { padding-top: 6px; padding-bottom: 6px; }
+.set-card .help-btn { padding-top: 7px; padding-bottom: 7px; }
+.set-card .set-links a { padding: 2px; }
