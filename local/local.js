@@ -594,6 +594,23 @@
     tidyDay(date);
   }
 
+  // 날짜 수정: from 날짜의 이 팀 출석과 포지션을 to 날짜로 옮긴다 (to에는 이 팀 기록이 없어야 한다)
+  function dbMoveTeamDay(from, to, team) {
+    const day = S.days.get(from);
+    if (!day) return;
+    const target = dayOf(S.days, to);
+    for (const [mid, gs] of Object.entries(day.att)) {
+      if (S.members.get(mid)?.team !== team) continue;
+      target.att[mid] = gs;
+      delete day.att[mid];
+    }
+    if (day.lineup[team]) { target.lineup[team] = day.lineup[team]; delete day.lineup[team]; }
+    // 그날 출석으로 부상이 풀린 회원은 풀린 날짜도 함께 옮긴다
+    for (const m of S.members.values()) if (m.team === team && m.healedOn === from) m.healedOn = to;
+    tidyDay(from);
+    tidyDay(to);
+  }
+
   // 한 경기 초기화: 그날 그 경기의 이 팀 출석과 포지션 자리를 지운다 (포메이션은 남긴다). 지운 출석 수를 돌려준다
   function dbClearTeamGame(date, team, g) {
     const day = S.days.get(date);
@@ -2230,6 +2247,9 @@
     const day = S.attMode === "day";
     document.querySelectorAll("#attModeSeg [data-attmode]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.attmode === S.attMode));
     $("attTitle").textContent = day ? L("출석 체크", "Attendance") : L("경기별 출석 체크", "Attendance by game");
+    // 위 달력에서 고른 날짜 (이 날짜에 출석이 저장된다)
+    const d = parseYmd(S.date);
+    $("attDate").textContent = L(`경기 날짜 : ${d.getMonth() + 1}월 ${d.getDate()}일`, `Date: ${MON_EN[d.getMonth()]} ${d.getDate()}`);
     $("attNote").textContent = day
       ? L("이름 옆 동그라미를 누르면 오늘 출석으로 표시됩니다", "Tap the circle to mark that member present today")
       : L("동그라미를 누르면 해당 경기 참석으로 표시됩니다", "Tap a circle to mark that member present for the game");
@@ -2454,6 +2474,7 @@
     $("tPeople").textContent = people.size;
     $("tGames").textContent = games.filter((x) => x.people.length).length;
     renderDeleteDay(people.size);
+    $("moveDayBtn").hidden = !(hasAny(S.date) || teamHasLineup(S.date));
 
     const r = $("roster");
     r.replaceChildren();
@@ -3007,18 +3028,51 @@
   // ---------- 이벤트 ----------
   // ---------- 달력: 지금 팀의 모임이 있던 날을 동그라미로 표시 ----------
   let calView = null; // 보고 있는 달의 1일 (Date)
-  function openCalendar() {
+  let calMove = false; // true면 "날짜 수정": 누른 날짜로 지금 날짜의 기록을 옮긴다
+  function openCalendar(move) {
+    calMove = move === true;
     const d = parseYmd(S.date);
     calView = new Date(d.getFullYear(), d.getMonth(), 1);
+    $("calMoveHint").hidden = !calMove;
+    $("calMoveHint").textContent = L(`${label(S.date)} ${tn(S.team)} 기록을 옮길 날짜를 고르세요`,
+      `Choose the date to move ${tn(S.team)}'s records for ${label(S.date)} to`);
+    $("calToday").hidden = calMove;
     renderCalendar();
     $("calModal").hidden = false;
     document.body.classList.add("modal-open");
     ($("calGrid").querySelector(".sel") || $("calClose")).focus();
   }
   function closeCalendar() {
+    const wasMove = calMove;
+    calMove = false;
     $("calModal").hidden = true;
     document.body.classList.remove("modal-open");
-    $("calBtn").focus({ preventScroll: true });
+    $(wasMove ? "moveDayBtn" : "calBtn").focus({ preventScroll: true });
+  }
+  // 날짜 수정: 지금 날짜의 이 팀 기록(출석·포지션)을 고른 날짜로 옮긴다
+  async function moveDayTo(to) {
+    const from = S.date, team = S.team;
+    if (to === from) { closeCalendar(); return; }
+    if (hasAny(to) || teamHasLineup(to)) {
+      toast(L(`${label(to, true)}에는 이미 ${tn(team)} 기록이 있어 옮길 수 없습니다. 그 날짜 기록을 먼저 지워 주세요.`,
+        `${tn(team)} already has records on ${label(to, true)}. Delete them first to move here.`));
+      return;
+    }
+    closeCalendar();
+    const ok = await askConfirm(L("날짜 수정", "Change date"),
+      L(`${tn(team)}의 <b>${label(from, true)}</b> 출석·포지션 기록을 <b>${label(to, true)}</b>(으)로 옮길까요?`,
+        `Move ${tn(team)}'s attendance and lineups from <b>${label(from, true)}</b> to <b>${label(to, true)}</b>?`),
+      L("옮기기", "Move"));
+    if (!ok) return;
+    write(() => {
+      dbMoveTeamDay(from, to, team);
+      const shown = S.shownGames.get(`${from}|${team}`);
+      S.shownGames.delete(`${from}|${team}`);
+      if (shown) S.shownGames.set(`${to}|${team}`, shown);
+      S.date = to;
+      S.pickSlot = null;
+      S.unlockDate = null;
+    }, L(`${label(to, true)}(으)로 기록을 옮겼습니다.`, `Records moved to ${label(to, true)}.`));
   }
   function renderCalendar() {
     if (!calView) return;
@@ -3042,7 +3096,11 @@
       b.setAttribute("aria-label", L(`${m + 1}월 ${n}일 (${wd(dow)})${met ? ", 모임 있음" : ""}${ds === today ? ", 오늘" : ""}`,
         `${wd(dow)}, ${MON_EN[m]} ${n}${met ? ", meeting" : ""}${ds === today ? ", today" : ""}`));
       if (ds === S.date) b.setAttribute("aria-current", "date");
-      b.addEventListener("click", () => { closeCalendar(); setDate(ds); });
+      b.addEventListener("click", () => {
+        if (calMove) { moveDayTo(ds); return; }
+        closeCalendar();
+        setDate(ds);
+      });
       grid.append(b);
     }
   }
@@ -3089,7 +3147,8 @@
   $("prevDay").addEventListener("click", () => setDate(shiftDate(S.date, -1)));
   $("nextDay").addEventListener("click", () => setDate(shiftDate(S.date, 1)));
   $("datePick").addEventListener("change", (e) => { if (e.target.value) setDate(e.target.value); });
-  $("calBtn").addEventListener("click", openCalendar);
+  $("calBtn").addEventListener("click", () => openCalendar());
+  $("moveDayBtn").addEventListener("click", () => openCalendar(true));
   $("calPrev").addEventListener("click", () => shiftCalendar(-1));
   $("calNext").addEventListener("click", () => shiftCalendar(1));
   $("calClose").addEventListener("click", closeCalendar);
@@ -3553,7 +3612,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 92; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 93; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }

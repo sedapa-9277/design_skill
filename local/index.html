@@ -19,7 +19,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
   <!-- 글꼴은 앱 폴더에 넣어 둔 파일을 쓴다 (Google Fonts에 요청하지 않음) -->
   <link rel="stylesheet" href="fonts/fonts.css?v=1">
-  <link rel="stylesheet" href="local.css?v=61">
+  <link rel="stylesheet" href="local.css?v=62">
   <script src="boot.js?v=5"></script>
 </head>
 <body data-view="check">
@@ -127,7 +127,7 @@
   <div class="main">
     <section class="panel view" data-view="check">
       <div class="panel-head">
-        <h2 id="attTitle">경기별 출석 체크</h2>
+        <h2><span id="attTitle">경기별 출석 체크</span> <span class="sum-date" id="attDate"></span></h2>
         <button type="button" class="edit-lock" data-edit-lock hidden></button>
         <!-- 명단 붙여넣기(카톡 등에서 복사한 명단으로 한 번에 출석 체크) · 그림 저장: 함께 묶어 같이 줄바꿈 -->
         <div class="head-actions">
@@ -162,7 +162,11 @@
 
     <aside class="side">
       <section class="panel view" data-view="summary">
-        <div class="panel-head"><h2><span data-en="Day summary">이날 요약</span> <span class="sum-date" id="sumDate"></span></h2></div>
+        <div class="panel-head">
+          <h2><span data-en="Day summary">이날 요약</span> <span class="sum-date" id="sumDate"></span></h2>
+          <!-- 이 날짜 기록을 다른 날짜로 옮기기 (잘못된 날짜에 입력했을 때) -->
+          <button type="button" class="btn-ghost" id="moveDayBtn" hidden data-en="Change date">날짜 수정</button>
+        </div>
         <div class="tiles">
           <div class="tile"><b class="num" id="tPeople">0</b><span data-en="Present">참석 인원</span></div>
           <div class="tile"><b class="num" id="tGames">0</b><span data-en="Games played">진행 경기</span></div>
@@ -820,6 +824,7 @@
       <b id="calTitle"></b>
       <button type="button" class="cal-nav" id="calNext" aria-label="다음 달" data-en-aria-label="Next month">›</button>
     </div>
+    <p class="cal-move-hint" id="calMoveHint" hidden></p>
     <div class="cal-week" aria-hidden="true"><span data-en="S">일</span><span data-en="M">월</span><span data-en="T">화</span><span data-en="W">수</span><span data-en="T">목</span><span data-en="F">금</span><span data-en="S">토</span></div>
     <div class="cal-grid" id="calGrid" role="grid"></div>
     <div class="cal-foot">
@@ -835,6 +840,6 @@
 <div class="toast" id="toast" hidden></div>
 
 <script src="quiz.js?v=2"></script>
-<script src="local.js?v=81"></script>
+<script src="local.js?v=82"></script>
 </body>
 </html>
