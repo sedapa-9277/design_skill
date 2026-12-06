@@ -1689,8 +1689,8 @@
     // 지난번 "저장 완료" 표시는 지운다
     $("backupDownloadBtn").textContent = L("파일로 저장", "Save file");
     $("backupShareBtn").innerHTML = L("공유하기<br>(카톡·드라이브)", "Share<br>(chat · drive)");
-    $("backupDownloadBtn").classList.remove("done");
-    $("backupShareBtn").classList.remove("done");
+    $("backupDownloadBtn").classList.remove("done"); $("backupDownloadBtn").disabled = false;
+    $("backupShareBtn").classList.remove("done"); $("backupShareBtn").disabled = false;
     $("backupModal").hidden = false;
     document.body.classList.add("modal-open");
     $("backupCloseBtn").focus();
@@ -1715,7 +1715,7 @@
     markBackedUp();
     // 저장했다는 것이 보이도록 버튼을 "저장 완료"로 바꾼다 (창은 그대로: 공유도 할 수 있게)
     $("backupDownloadBtn").textContent = L("✓ 저장 완료", "✓ Saved");
-    $("backupDownloadBtn").classList.add("done");
+    $("backupDownloadBtn").classList.add("done"); $("backupDownloadBtn").disabled = true; // 한 번 저장하면 다시 누를 수 없게
     toast(L("백업 파일을 저장했습니다.\n휴대폰은 '다운로드' 또는 '파일' 앱에서\n찾을 수 있습니다.", "Backup saved.\nOn a phone, look in the Downloads or Files app."), 4000);
   }
 
@@ -1822,7 +1822,7 @@
       await navigator.share({ files: [backup.shareFile], title: backup.name });
       markBackedUp();
       $("backupShareBtn").textContent = L("✓ 보내기 완료", "✓ Sent");
-      $("backupShareBtn").classList.add("done");
+      $("backupShareBtn").classList.add("done"); $("backupShareBtn").disabled = true;
       toast(L("백업 파일을 보냈습니다.", "Backup file sent."));
     } catch (e) {
       if (e?.name !== "AbortError") toast(L("공유하지 못했습니다.\n'파일로 저장'을 눌러 주세요.", "Couldn't share.\nTap 'Save file' instead."), 4000);
@@ -3623,7 +3623,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 99; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 100; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
