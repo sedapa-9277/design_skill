@@ -2012,3 +2012,6 @@ body.past-locked .att .cell, body.past-locked .att .all-link, body.past-locked .
 .set-card .num-seg button { padding-top: 6px; padding-bottom: 6px; }
 .set-card .help-btn { padding-top: 7px; padding-bottom: 7px; }
 .set-card .set-links a { padding: 2px; }
+
+/* 날짜 기록 삭제 설명: 문장마다 한 줄, 낱말 중간에서 끊지 않는다 */
+#deleteDayHint { word-break: keep-all; line-height: 1.5; }
