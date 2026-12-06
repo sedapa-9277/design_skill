@@ -142,12 +142,12 @@
   function activeTeams() { return TEAMS.filter(([t]) => isActiveTeam(t)); }
 
   let toastTimer;
-  function toast(msg) {
+  function toast(msg, ms) {
     const t = $("toast");
     t.textContent = msg;
     t.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
+    toastTimer = setTimeout(() => { t.hidden = true; }, ms || 2600);
   }
   // msg는 문자열 또는 문구를 돌려주는 함수 (함수면 언어를 바꿀 때 다시 그린다)
   let noticeMsg = "";
@@ -3613,7 +3613,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 97; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 98; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
@@ -3769,5 +3769,12 @@
   try { savedSort = localStorage.getItem(SORT_KEY); } catch (e) { savedSort = null; }
   setRankSort(savedSort || "rate");
 
-  load().then(askPersist);
+  load().then(() => {
+    askPersist();
+    // 앱을 열면 오늘 날짜로 시작하므로, 실행 화면이 사라진 뒤 경기 날짜를 고르라고 알려 준다
+    if (S.mode === "live") setTimeout(() => {
+      const d = parseYmd(S.date);
+      toast(L(`경기 날짜를 선택해 주세요 (지금 ${d.getMonth() + 1}월 ${d.getDate()}일)`, `Please choose the match date (now ${MON_EN[d.getMonth()]} ${d.getDate()})`), 4000);
+    }, Math.max(300, 1200 - performance.now()));
+  });
 })();
