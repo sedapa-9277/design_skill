@@ -2015,3 +2015,10 @@ body.past-locked .att .cell, body.past-locked .att .all-link, body.past-locked .
 
 /* 날짜 기록 삭제 설명: 문장마다 한 줄, 낱말 중간에서 끊지 않는다 */
 #deleteDayHint { word-break: keep-all; line-height: 1.5; }
+
+/* 알림: 문구 속 줄바꿈을 살리고 낱말 중간에서 끊지 않는다 */
+.toast { white-space: pre-line; word-break: keep-all; text-align: center; line-height: 1.5; }
+
+/* 백업 창: 저장·공유를 마친 버튼 */
+#backupModal .done { background: var(--pitch-soft); border-color: var(--pitch); color: var(--pitch); }
+#backupTip { word-break: keep-all; }

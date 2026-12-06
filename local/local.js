@@ -361,7 +361,7 @@
   }
 
   // change(): 규칙을 검사한 뒤 메모리 상태를 고친다. 성공하면 저장하고 okMsg를 띄우고 true를 돌려준다
-  async function write(change, okMsg) {
+  async function write(change, okMsg, ms) {
     if (S.mode !== "live") { toast(L("저장소를 열지 못해 수정할 수 없습니다.", "Storage couldn't be opened, so changes can't be made.")); return false; }
     let r;
     try { r = change(); } catch (e) { handleErr(e); renderAll(); return false; }
@@ -374,7 +374,7 @@
       return false;
     }
     const okText = typeof okMsg === "function" ? okMsg(r) : okMsg;
-    if (okText) toast(okText);
+    if (okText) toast(okText, ms);
     return true;
   }
 
@@ -1580,8 +1580,8 @@
     write(() => {
       dbResetTeam(team);
       S.shownGames.clear();
-    }, L(`${name}을(를) 초기화했습니다. 회원과 기록을 모두 지우고 이름을 "${RESET_TEAM_NAME}"(으)로 바꿨습니다.`,
-         `Reset ${name}: members and records deleted, renamed to "${DEFAULT_TEAM_NAME_EN}".`));
+    }, L(`${name}을(를) 초기화했습니다.\n회원과 기록을 모두 지우고\n이름을 "${RESET_TEAM_NAME}"(으)로 바꿨습니다.`,
+         `Reset ${name}.\nMembers and records deleted,\nrenamed to "${DEFAULT_TEAM_NAME_EN}".`), 4000);
   }
 
   function deleteTeam(team) {
@@ -1589,12 +1589,12 @@
     write(() => {
       dbDeleteTeam(team);
       switchToTeam(activeTeams()[0][0]);
-    }, L(`${name}을(를) 삭제했습니다. 회원과 기록도 모두 지웠습니다.`, `Deleted ${name}, including its members and records.`));
+    }, L(`${name}을(를) 삭제했습니다.\n회원과 기록도 모두 지웠습니다.`, `Deleted ${name}.\nIts members and records are gone too.`), 4000);
   }
 
   function purgeTeamMembers(team) {
     const name = tn(team);
-    write(() => dbPurgeTeamMembers(team), (n) => L(`${name} 회원 ${n}명과 그 기록을 모두 삭제했습니다.`, `Deleted ${n} members of ${name} and their records.`));
+    write(() => dbPurgeTeamMembers(team), (n) => L(`${name} 회원 ${n}명과\n그 기록을 모두 삭제했습니다.`, `Deleted ${n} members of ${name}\nand their records.`), 4000);
   }
 
   // 화면을 다시 그리지 않고 지금 팀만 바꾼다 (주소 # 와 마지막 팀 기억도 함께)
@@ -1686,6 +1686,11 @@
                  : L("<b>파일로 저장</b>한 뒤 카톡·드라이브 등에 올려 두세요.", "<b>Save the file</b>, then keep a copy in a chat app or cloud drive.")) +
       L(" 폰을 바꾸거나 앱을 지웠을 때 이 파일로 되살릴 수 있습니다.", " If you change phones or delete the app, you can restore from this file.");
     $("backupShareBtn").hidden = !shareFile;
+    // 지난번 "저장 완료" 표시는 지운다
+    $("backupDownloadBtn").textContent = L("파일로 저장", "Save file");
+    $("backupShareBtn").innerHTML = L("공유하기<br>(카톡·드라이브)", "Share<br>(chat · drive)");
+    $("backupDownloadBtn").classList.remove("done");
+    $("backupShareBtn").classList.remove("done");
     $("backupModal").hidden = false;
     document.body.classList.add("modal-open");
     $("backupCloseBtn").focus();
@@ -1708,7 +1713,10 @@
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     markBackedUp();
-    toast(L("백업 파일을 저장했습니다. 휴대폰은 '다운로드' 또는 '파일' 앱에서 찾을 수 있습니다.", "Backup saved. On a phone, look in the Downloads or Files app."));
+    // 저장했다는 것이 보이도록 버튼을 "저장 완료"로 바꾼다 (창은 그대로: 공유도 할 수 있게)
+    $("backupDownloadBtn").textContent = L("✓ 저장 완료", "✓ Saved");
+    $("backupDownloadBtn").classList.add("done");
+    toast(L("백업 파일을 저장했습니다.\n휴대폰은 '다운로드' 또는 '파일' 앱에서\n찾을 수 있습니다.", "Backup saved.\nOn a phone, look in the Downloads or Files app."), 4000);
   }
 
   // ---------- 명단 붙여넣기로 출석 체크 ----------
@@ -1813,9 +1821,11 @@
     try {
       await navigator.share({ files: [backup.shareFile], title: backup.name });
       markBackedUp();
+      $("backupShareBtn").textContent = L("✓ 보내기 완료", "✓ Sent");
+      $("backupShareBtn").classList.add("done");
       toast(L("백업 파일을 보냈습니다.", "Backup file sent."));
     } catch (e) {
-      if (e?.name !== "AbortError") toast(L("공유하지 못했습니다. '파일로 저장'을 눌러 주세요.", "Couldn't share. Tap 'Save file' instead."));
+      if (e?.name !== "AbortError") toast(L("공유하지 못했습니다.\n'파일로 저장'을 눌러 주세요.", "Couldn't share.\nTap 'Save file' instead."), 4000);
     }
   }
 
@@ -1876,7 +1886,7 @@
     if (!parsed) { toast(L("출석부 백업 파일이 아닙니다. 백업 파일 저장으로 만든 파일을 골라 주세요.", "Not a backup file. Choose a file made with 'Save backup'.")); return; }
     const c = countData(parsed);
     const ok = await askConfirm(L("백업 불러오기", "Restore backup"), overwriteText(`${L("파일", "File")}: ${esc(file.name)}`, c), L("덮어쓰기", "Replace"));
-    if (ok) await replaceAll(parsed, L(`백업을 불러왔습니다. ${countText(c)}`, `Backup restored. ${countText(c)}`));
+    if (ok) await replaceAll(parsed, L(`백업을 불러왔습니다.\n${countText(c)}`, `Backup restored.\n${countText(c)}`));
   }
 
   // ---------- 저장 공간 보호 (브라우저가 공간 부족 때 임의로 지우지 않도록 요청) ----------
@@ -3613,7 +3623,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 98; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 99; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
