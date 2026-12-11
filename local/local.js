@@ -2272,10 +2272,13 @@
 
   function renderDayGrid() {
     const list = activeMembers();
-    $("attTable").dataset.games = "day";
+    // 그림 저장처럼 회원이 6명 이상이면 두 줄(왼쪽·오른쪽)로: 왼쪽에 앞 절반, 오른쪽에 뒤 절반
+    const two = list.length >= 6;
+    $("attTable").dataset.games = two ? "day2" : "day";
     const count = list.filter(([id]) => attendedDay(S.date, id)).length;
     const head = document.createElement("tr");
-    head.innerHTML = `<th class="name">${L("이름", "Name")}</th><th><span class="day-head">${L("출석", "In")}<span class="cnt num">${count}</span></span></th>`;
+    const headCells = (cnt) => `<th class="name">${L("이름", "Name")}</th><th><span class="day-head">${L("출석", "In")}${cnt}</span></th>`;
+    head.innerHTML = headCells(`<span class="cnt num">${count}</span>`) + (two ? headCells("") : "");
     $("attHead").replaceChildren(head);
     const body = $("attBody");
     body.replaceChildren();
@@ -2289,35 +2292,44 @@
       return;
     }
     empty.hidden = true;
-    for (const [id, m] of list) {
+    const per = two ? Math.ceil(list.length / 2) : list.length;
+    for (let r = 0; r < per; r++) {
       const tr = document.createElement("tr");
-      const tdName = document.createElement("td");
-      tdName.className = "name";
-      const nm = document.createElement("span");
-      nm.className = "nm-main";
-      nm.textContent = m.name;
-      nm.title = m.name;
-      if (isInjured(id)) {
-        tr.classList.add("injured");
-        const tag = document.createElement("span");
-        tag.className = "inj-tag";
-        tag.textContent = L("부상", "Inj.");
-        nm.append(tag);
+      tr.append(...dayCells(list[r]));
+      if (two) {
+        if (list[r + per]) tr.append(...dayCells(list[r + per]));
+        else tr.append(document.createElement("td"), document.createElement("td")); // 홀수 명이면 오른쪽 마지막 칸은 비운다
       }
-      tdName.append(nm);
-      const td = document.createElement("td");
-      const b = document.createElement("button");
-      const on = attendedDay(S.date, id);
-      // 출석체크 칸은 포지션에 들어갔어도 늘 축구공으로 (포지션은 포지션 화면에서)
-      b.className = "cell";
-      b.textContent = "";
-      b.setAttribute("aria-pressed", on);
-      b.setAttribute("aria-label", L(`${m.name} ${on ? "출석" : "미출석"}`, `${m.name} ${on ? "present" : "absent"}`));
-      b.addEventListener("click", () => toggleDay(id));
-      td.append(b);
-      tr.append(tdName, td);
       body.append(tr);
     }
+  }
+  // 출석체크 한 사람 몫의 칸 두 개 (이름, 출석 동그라미)
+  function dayCells([id, m]) {
+    const tdName = document.createElement("td");
+    tdName.className = "name";
+    const nm = document.createElement("span");
+    nm.className = "nm-main";
+    nm.textContent = m.name;
+    nm.title = m.name;
+    if (isInjured(id)) {
+      tdName.classList.add("injured");
+      const tag = document.createElement("span");
+      tag.className = "inj-tag";
+      tag.textContent = L("부상", "Inj.");
+      nm.append(tag);
+    }
+    tdName.append(nm);
+    const td = document.createElement("td");
+    const b = document.createElement("button");
+    const on = attendedDay(S.date, id);
+    // 출석체크 칸은 포지션에 들어갔어도 늘 축구공으로 (포지션은 포지션 화면에서)
+    b.className = "cell";
+    b.textContent = "";
+    b.setAttribute("aria-pressed", on);
+    b.setAttribute("aria-label", L(`${m.name} ${on ? "출석" : "미출석"}`, `${m.name} ${on ? "present" : "absent"}`));
+    b.addEventListener("click", () => toggleDay(id));
+    td.append(b);
+    return [tdName, td];
   }
 
   function renderGrid() {
@@ -3623,7 +3635,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 101; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 102; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }

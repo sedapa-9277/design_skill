@@ -1398,7 +1398,7 @@ body.locked .danger-zone { display: none; }
 .row-btn.injury.on { background: #d93a3a; border-color: #d93a3a; color: #fff; font-weight: 700; }
 body.locked #memberPanel .row-actions:has(.injury.on) { display: flex; }
 body.locked #memberPanel .row-actions:has(.injury.on) .row-btn:not(.injury) { display: none; }
-.att tr.injured td.name .nm-main { color: var(--muted); }
+.att tr.injured td.name .nm-main, .att td.name.injured .nm-main { color: var(--muted); }
 .att .inj-tag {
   display: inline-block;
   margin-left: 4px;
@@ -2022,3 +2022,10 @@ body.past-locked .att .cell, body.past-locked .att .all-link, body.past-locked .
 /* 백업 창: 저장·공유를 마친 버튼 */
 #backupModal .done, #backupModal .done:disabled { background: var(--pitch-soft); border-color: var(--pitch); color: var(--pitch); opacity: 1; cursor: default; }
 #backupTip { word-break: keep-all; }
+
+/* 출석체크 두 줄(회원 6명 이상): 이름·출석 칸을 왼쪽·오른쪽에 하나씩, 가운데는 점선으로 나눈다 */
+.att[data-games="day2"] { table-layout: fixed; width: 100%; }
+.att[data-games="day2"] th.name, .att[data-games="day2"] td.name { width: auto; max-width: none; padding-right: 4px; }
+.att[data-games="day2"] th:not(.name), .att[data-games="day2"] td:not(.name) { width: 52px; text-align: center; }
+.att[data-games="day2"] th:nth-child(3), .att[data-games="day2"] td:nth-child(3) { border-left: 1px dashed var(--line); padding-left: 10px; }
+.att[data-games="day2"] .cell { width: 42px; height: 42px; }
