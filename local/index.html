@@ -142,10 +142,10 @@
         </div>
         <span class="muted head-note" id="attNote"></span>
       </div>
-      <!-- 출석 방식: 경기별(경기마다 체크) 또는 출석체크(그날 한 번만 체크) -->
+      <!-- 출석 방식: 출석체크(그날 한 번만 체크) 또는 경기별(경기마다 체크) -->
       <div class="seg att-mode" id="attModeSeg" role="group" aria-label="출석 방식" data-en-aria-label="Attendance mode">
-        <button type="button" data-attmode="game" data-en="By game">경기별 출석체크</button>
         <button type="button" data-attmode="day" data-en="Attendance">출석체크</button>
+        <button type="button" data-attmode="game" data-en="By game">경기별 출석체크</button>
       </div>
       <div class="table-scroll">
         <table class="att" id="attTable">
@@ -491,7 +491,7 @@
       </ul>
       <h3>3. 출석 체크</h3>
       <ul>
-        <li>위쪽에서 <b>경기별 출석체크</b>(경기마다 체크)와 <b>출석체크</b>(그날 한 번만 체크)를 고릅니다. 출석체크로 하면 포지션에서 회원을 고를 때 출석한 회원이 먼저 나오고, 미출석자를 넣으면 출석도 함께 체크됩니다.</li>
+        <li>위쪽에서 <b>출석체크</b>(그날 한 번만 체크)와 <b>경기별 출석체크</b>(경기마다 체크)를 고릅니다. 출석체크로 하면 포지션에서 회원을 고를 때 출석한 회원이 먼저 나오고, 미출석자를 넣으면 출석도 함께 체크됩니다.</li>
         <li>위쪽 <b>명단 붙여넣기</b>를 누르고 카톡 등에서 복사한 명단(한 줄에 한 명)을 붙여 넣으면, 찾은 회원을 한 번에 출석체크합니다. 순서 번호와 띄어쓰기는 무시하고, 다른 팀 회원도 함께 체크됩니다. 못 찾은 이름은 따로 보여 줍니다.</li>
         <li><b>출석</b> 탭에서 회원 줄의 동그라미를 누르면 그 경기 참석(축구공)이고, 한 번 더 누르면 해제됩니다.</li>
         <li>칸을 <b>길게</b> 누르면 <b>교체</b>로 표시됩니다. 교체도 참석으로 셉니다. 교체 칸을 다시 길게 누르면 일반 참석으로 돌아갑니다.</li>
@@ -557,7 +557,7 @@
       </ul>
       <h3>3. Taking attendance</h3>
       <ul>
-        <li>Choose <b>By game</b> to check each game separately, or <b>Attendance</b> to check each member just once for the day. In Attendance mode, members who checked in are listed first when picking a position; placing someone who has not checked in checks them in too.</li>
+        <li>Choose <b>Attendance</b> to check each member just once for the day, or <b>By game</b> to check each game separately. In Attendance mode, members who checked in are listed first when picking a position; placing someone who has not checked in checks them in too.</li>
         <li>Tap <b>Paste list</b> at the top and paste a list copied from a chat (one name per line) to check in everyone it finds at once. Numbers and spaces are ignored, members of other teams are checked in too, and names that weren't found are listed.</li>
         <li>In the <b>Attend</b> tab, tap a circle to mark that member present for the game (a ball); tap again to clear it.</li>
         <li><b>Press and hold</b> a cell to mark them as a <b>Sub</b>. Subs count as present. Press and hold a Sub cell again to turn it back into a normal check.</li>
@@ -842,6 +842,6 @@
 <div class="toast" id="toast" hidden></div>
 
 <script src="quiz.js?v=2"></script>
-<script src="local.js?v=89"></script>
+<script src="local.js?v=90"></script>
 </body>
 </html>
