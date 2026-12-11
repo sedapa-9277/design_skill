@@ -2024,8 +2024,12 @@ body.past-locked .att .cell, body.past-locked .att .all-link, body.past-locked .
 #backupTip { word-break: keep-all; }
 
 /* 출석체크 두 줄(회원 6명 이상): 이름·출석 칸을 왼쪽·오른쪽에 하나씩, 가운데는 점선으로 나눈다 */
-.att[data-games="day2"] { table-layout: fixed; width: 100%; }
-.att[data-games="day2"] th.name, .att[data-games="day2"] td.name { width: auto; max-width: none; padding-right: 4px; }
+.att[data-games="day2"] { width: 100%; }
+.att[data-games="day2"] td.name { width: 50%; max-width: 0; padding-right: 4px; }
 .att[data-games="day2"] th:not(.name), .att[data-games="day2"] td:not(.name) { width: 52px; text-align: center; }
 .att[data-games="day2"] th:nth-child(3), .att[data-games="day2"] td:nth-child(3) { border-left: 1px dashed var(--line); padding-left: 10px; }
 .att[data-games="day2"] .cell { width: 42px; height: 42px; }
+/* 두 줄일 때 출석 인원: 표 위 한 칸에 "출석 n / m명" */
+.att[data-games="day2"] th.day-all { text-align: center; border-left: 0; padding: 6px 0 8px; }
+.att[data-games="day2"] th.day-all .cnt { display: inline; font-size: 1.2rem; }
+.att[data-games="day2"] th.day-all .of { color: var(--muted); }

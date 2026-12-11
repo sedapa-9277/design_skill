@@ -2277,8 +2277,10 @@
     $("attTable").dataset.games = two ? "day2" : "day";
     const count = list.filter(([id]) => attendedDay(S.date, id)).length;
     const head = document.createElement("tr");
-    const headCells = (cnt) => `<th class="name">${L("이름", "Name")}</th><th><span class="day-head">${L("출석", "In")}${cnt}</span></th>`;
-    head.innerHTML = headCells(`<span class="cnt num">${count}</span>`) + (two ? headCells("") : "");
+    // 두 줄이면 출석 인원은 한 칸으로 합쳐 표 전체 위에 한 번만 (출석 n / 전체 m명)
+    head.innerHTML = two
+      ? `<th class="day-all" colspan="4">${L("출석", "In")} <span class="cnt num">${count}</span> <span class="of">/ ${L(`${list.length}명`, list.length)}</span></th>`
+      : `<th class="name">${L("이름", "Name")}</th><th><span class="day-head">${L("출석", "In")}<span class="cnt num">${count}</span></span></th>`;
     $("attHead").replaceChildren(head);
     const body = $("attBody");
     body.replaceChildren();
@@ -3635,7 +3637,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 102; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 103; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
