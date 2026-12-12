@@ -2017,7 +2017,7 @@ body.past-locked .att .cell, body.past-locked .att .all-link, body.past-locked .
 #deleteDayHint { word-break: keep-all; line-height: 1.5; }
 
 /* 알림: 문구 속 줄바꿈을 살리고 낱말 중간에서 끊지 않는다 */
-.toast { white-space: pre-line; word-break: keep-all; text-align: center; line-height: 1.5; }
+.toast { white-space: pre-line; word-break: keep-all; text-align: center; line-height: 1.5; width: max-content; } /* left:50%라 그냥 두면 화면 절반 폭에서 줄이 바뀐다 */
 
 /* 백업 창: 저장·공유를 마친 버튼 */
 #backupModal .done, #backupModal .done:disabled { background: var(--pitch-soft); border-color: var(--pitch); color: var(--pitch); opacity: 1; cursor: default; }
