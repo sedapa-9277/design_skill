@@ -2033,3 +2033,5 @@ body.past-locked .att .cell, body.past-locked .att .all-link, body.past-locked .
 .att[data-games="day2"] th.day-all { text-align: center; border-left: 0; padding: 6px 0 8px; }
 .att[data-games="day2"] th.day-all .cnt { display: inline; font-size: 1.2rem; }
 .att[data-games="day2"] th.day-all .of { color: var(--muted); }
+/* 경기별 출석체크 표 아래 교체 안내 */
+.att-sub-tip { margin-top: 10px; text-align: center; word-break: keep-all; }

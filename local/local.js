@@ -891,16 +891,24 @@
     c.font = `700 ${tSize}px ${BODY}`;
     c.fillText(title, PAD, tY, TW);
     if (opp) {
+      // 상대팀은 오른쪽 정렬: 첫 줄 앞에 빨간 "VS"
       c.font = `700 ${oSize}px ${BODY}`;
       const vsW = c.measureText(VS).width;
-      c.fillStyle = "#ff5a4e";
-      c.fillText(VS.trim(), PAD, oY);
-      c.fillStyle = "#ffffff";
-      oppLines.forEach((t, n) => c.fillText(t, PAD + vsW, oY + n * (oSize + 10), TW - vsW));
+      c.textAlign = "right";
+      oppLines.forEach((t, n) => {
+        const y = oY + n * (oSize + 10);
+        c.fillStyle = "#ffffff";
+        c.fillText(t, W - PAD, y, TW - vsW);
+        if (n === 0) {
+          c.fillStyle = "#ff5a4e";
+          c.fillText(VS, W - PAD - Math.min(c.measureText(t).width, TW - vsW), y);
+        }
+      });
+      c.textAlign = "left";
     }
     c.font = `500 32px ${BODY}`;
     c.fillStyle = "#b9d7c2";
-    c.fillText(`${label(S.date)}  ·  ${formation}  ·  ${slots.filter(Boolean).length}/11${L("명", "")}`, PAD, metaY, TW);
+    c.fillText(`${label(S.date)}  ·  ${formation}`, PAD, metaY, TW);
 
     // 구장: 잔디 줄무늬와 라인
     const X = PAD, Y = HEAD;
@@ -1160,10 +1168,10 @@
 
   function saveLineupImage() {
     const g = S.lineupGame;
-    const opp = lineupOf(S.date, g).opp;
+    // 팀 이름·경기·상대팀은 그림 제목에 이미 있으니 창 제목은 비운다
     return openShot($("saveLineupBtn"), drawLineupImage,
       `${safeTeamName()}_${S.date}_${L(`${g}경기`, `game${g}`)}.png`,
-      `${tn(S.team)} · ${S.date} · ${L(`${g}경기`, `Game ${g}`)}`, opp);
+      "");
   }
 
   // 경기별 출석 그림에 넣을 회원: false = 전체, true = 출석자만 (마지막 선택을 기억)
@@ -1182,7 +1190,8 @@
     if (!activeMembers().length) { toast(L("회원을 먼저 추가해 주세요.", "Add members first.")); return; }
     return openShot($("saveAttBtn"), drawAttendanceImage,
       `${safeTeamName()}_${S.date}_${L("출석", "attendance")}.png`,
-      `${tn(S.team)} · ${S.date} · ${L("출석", "Attendance")}`);
+      // 팀 이름·날짜·출석은 그림 제목에 이미 있으니 창 제목은 비운다
+      "");
   }
 
   // 그림을 화면에 띄운다. 휴대폰은 그림을 길게 눌러 사진에 저장하는 것이 가장 확실하다
@@ -1202,7 +1211,7 @@
       const touch = window.matchMedia("(pointer: coarse)").matches;
       const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
       $("imgPreview").src = dataUrl;
-      $("imgPreview").alt = opp ? `${title} vs ${opp}` : title;
+      $("imgPreview").alt = opp ? `${title} vs ${opp}` : title || (draw === drawLineupImage ? L("포지션 배치 그림", "Line-up image") : L("출석 그림", "Attendance image"));
       // 창 제목: 상대팀이 있으면 다음 줄에 "VS 상대팀" (VS는 빨강)
       const head = $("imgModalTitle");
       head.replaceChildren(title);
@@ -2025,7 +2034,7 @@
       tabs.append(b);
     }
     const canAdd = games.length < GAMES.length;
-    const canRemove = games.length > BASE_GAMES && games.length > usedGames();
+    const canRemove = games.length > MIN_GAMES && games.length > usedGames();
     if (canAdd) {
       const add = document.createElement("button");
       add.type = "button";
@@ -2228,8 +2237,9 @@
     write(() => dbClearTeamGame(date, team, g), (n) => L(`${g}경기 참석 ${n}명을 초기화했습니다.`, `Cleared ${n} check-ins for game ${g}.`));
   }
 
-  // 출석판에 보이는 경기 수: 기본 4경기, 기록이 있거나 직접 추가한 경기까지 (최대 6)
+  // 출석판에 보이는 경기 수: 기본 4경기, 직접 늘리거나 줄인 수 (2~6), 기록이 있는 경기는 항상 보인다
   const BASE_GAMES = 4;
+  const MIN_GAMES = 2; // − 버튼으로 2경기까지 줄일 수 있다
   function shownKey() { return `${S.date}|${S.team}`; }
   function usedGames() {
     const ids = teamMembers(true).map(([id]) => id);
@@ -2240,7 +2250,7 @@
     return max;
   }
   function visibleGames() {
-    const n = Math.max(BASE_GAMES, usedGames(), S.shownGames.get(shownKey()) || 0);
+    const n = Math.max(MIN_GAMES, usedGames(), S.shownGames.get(shownKey()) ?? BASE_GAMES);
     return GAMES.slice(0, Math.min(n, GAMES.length));
   }
 
@@ -2264,6 +2274,8 @@
     $("attNote").textContent = day
       ? L("이름 옆 동그라미를 누르면 오늘 출석으로 표시됩니다", "Tap the circle to mark that member present today")
       : L("동그라미를 누르면 해당 경기 참석으로 표시됩니다", "Tap a circle to mark that member present for the game");
+    // 경기별 출석체크: 표 아래에 교체(길게 누르기) 안내를 늘 보여 준다 (회원이 없으면 숨김)
+    $("attSubTip").hidden = day || !activeMembers().length;
   }
   // 출석체크 칸: 켜면 1경기 출석으로 기록하고, 끄면 그날 모든 경기 출석을 지운다 (포지션에서도 빠진다)
   function toggleDay(mid) {
@@ -2343,7 +2355,7 @@
     $("attTable").dataset.games = games.length;
     const counts = games.map((g) => list.filter(([id]) => attended(S.date, id, g)).length);
     const canAdd = games.length < GAMES.length;
-    const canRemove = games.length > BASE_GAMES && games.length > usedGames();
+    const canRemove = games.length > MIN_GAMES && games.length > usedGames();
     const head = document.createElement("tr");
     // 영어는 칸이 좁아 "G1"처럼 줄여 쓴다
     head.innerHTML = `<th class="name">${L("이름", "Name")}</th>${games.map((g, i) =>
@@ -3637,7 +3649,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 103; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 104; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
@@ -3798,7 +3810,7 @@
     // 앱을 열면 오늘 날짜로 시작하므로, 실행 화면이 사라진 뒤 경기 날짜를 고르라고 알려 준다
     if (S.mode === "live") setTimeout(() => {
       const d = parseYmd(S.date);
-      toast(L(`경기 날짜를 선택해 주세요 (지금 ${d.getMonth() + 1}월 ${d.getDate()}일)`, `Please choose the match date (now ${MON_EN[d.getMonth()]} ${d.getDate()})`), 4000);
+      toast(L(`경기 날짜를 선택해 주세요\n(지금 ${d.getMonth() + 1}월 ${d.getDate()}일)`, `Please choose the match date\n(now ${MON_EN[d.getMonth()]} ${d.getDate()})`), 4000);
     }, Math.max(300, 1200 - performance.now()));
   });
 })();
