@@ -74,6 +74,7 @@
     date: ymd(new Date()),
     period: "month",
     rankSort: "rate",         // rate | name
+    gsSort: "rate",           // 경기별 출전 정렬: rate | name
     rankOpen: null,           // 통계에서 최근 10경기를 펼친 회원 id
     shownGames: new Map(),    // "date|팀" -> 출석판에 직접 늘려 둔 경기 수
     confirmDeleteDay: null,   // "date|팀": 날짜 기록 삭제 확인 중
@@ -2713,7 +2714,104 @@
     return true;
   }
 
+  // ---------- 경기별 출전 (최근 1개월) ----------
+  // 그날 이 팀이 '경기별 출석체크'로 기록했는지: 2경기 이상 체크했거나 교체 표시가 있으면 경기별 기록으로 본다.
+  // (출석체크 방식은 1경기 칸 하나에만 기록하므로 구분된다)
+  function isGameDay(date, ids) {
+    return ids.some((id) => GAMES.some((g) => (g > 1 && attended(date, id, g)) || isSub(date, id, g)));
+  }
+  function renderGameStats() {
+    const panel = $("gameStatsPanel");
+    const today = new Date();
+    const from = ymd(new Date(today.getFullYear(), today.getMonth() - 1, today.getDate())); // 한 달 전 같은 날부터
+    const to = ymd(today);
+    // 명단에서 뺀 회원 기록도 그날 진행 경기 수에는 넣는다 (표에는 지금 명단만)
+    const allIds = teamMembers(true).map(([id]) => id);
+    const dates = [...S.days.keys()].filter((d) => d >= from && d <= to && isGameDay(d, allIds)).sort();
+    panel.hidden = !dates.length;
+    if (!dates.length) return;
+
+    // 날짜별 진행 경기 = 이 팀에서 한 명이라도 뛴 경기 수
+    const held = new Map(dates.map((d) => [d, GAMES.filter((g) => allIds.some((id) => attended(d, id, g))).length]));
+    const totalHeld = dates.reduce((n, d) => n + held.get(d), 0);
+    const members = activeMembers();
+    const rows = members.map(([id, m]) => {
+      const cells = dates.map((d) => {
+        const played = GAMES.filter((g) => attended(d, id, g)).length;
+        const subs = GAMES.filter((g) => isSub(d, id, g)).length;
+        return { played, subs };
+      });
+      return {
+        id, name: m.name, cells,
+        games: cells.reduce((n, c) => n + c.played, 0),
+        subs: cells.reduce((n, c) => n + c.subs, 0),
+      };
+    }).sort((a, b) => b.games - a.games || a.subs - b.subs || a.name.localeCompare(b.name, "ko"));
+    if (S.gsSort === "name") rows.sort((a, b) => a.name.localeCompare(b.name, "ko"));
+
+    // 제목의 "최근 1개월" 오른쪽: 이 기간 진행 경기 수
+    $("gsHeld").textContent = L(`· 진행 ${totalHeld}경기`, `· ${totalHeld} game${totalHeld === 1 ? "" : "s"}`);
+
+    const head = document.createElement("tr");
+    head.innerHTML = `<th class="nm">${L("이름", "Name")}</th>` + dates.map((d) => {
+      const dt = parseYmd(d);
+      return `<th class="d" title="${label(d, true)}"><b class="num">${dt.getMonth() + 1}/${dt.getDate()}</b><small>${L(`${held.get(d)}경기`, `${held.get(d)}G`)}</small></th>`;
+    }).join("") + `<th class="r">${L("출전", "Games")}</th><th class="r">${L("교체", "Subs")}</th><th class="rt">${L("출전률", "Rate")}</th>`;
+    $("gameStatsHead").replaceChildren(head);
+
+    const body = $("gameStatsBody");
+    body.replaceChildren();
+    if (!rows.length) {
+      const tr = document.createElement("tr");
+      tr.innerHTML = `<td class="muted empty-cell" colspan="${dates.length + 4}">${L("회원이 없습니다.", "No members.")}</td>`;
+      body.append(tr);
+      return;
+    }
+    for (const r of rows) {
+      const tr = document.createElement("tr");
+      const nm = document.createElement("td");
+      nm.className = "nm";
+      nm.textContent = r.name;
+      tr.append(nm);
+      r.cells.forEach((c, i) => {
+        const d = dates[i];
+        const h = held.get(d) || 1;
+        const td = document.createElement("td");
+        td.className = "c num";
+        // 그날 진행 경기 중 뛴 비율로 칸 색 진하기 (0~4단계)
+        td.dataset.lv = c.played ? String(Math.max(1, Math.min(4, Math.round((c.played / h) * 4)))) : "0";
+        td.innerHTML = c.played ? `${c.played}${c.subs ? '<i class="sub-dot"></i>' : ""}` : "·";
+        td.title = `${label(d, true)} ${c.played
+          ? L(`${c.played}/${held.get(d)}경기${c.subs ? ` (교체 ${c.subs})` : ""}`, `${c.played}/${held.get(d)} games${c.subs ? ` (${c.subs} as sub)` : ""}`)
+          : L("불참", "absent")}`;
+        tr.append(td);
+      });
+      const pct = totalHeld ? Math.round((r.games / totalHeld) * 100) : 0;
+      const tail = document.createElement("template");
+      tail.innerHTML = `<td class="r num"><b>${r.games}</b><span class="of">/${totalHeld}</span></td><td class="r num">${r.subs || "-"}</td>
+        <td class="rt"><div class="rate"><div class="bar" data-lv="${pct >= 70 ? "hi" : pct >= 40 ? "mid" : "lo"}"><i style="width:${pct}%"></i></div><em>${pct}%</em></div></td>`;
+      tr.append(tail.content);
+      body.append(tr);
+    }
+  }
+
+  // 참석 통계 · 경기별 출전 접기/펼치기 버튼 글자 (처음에는 접힘, 앱을 다시 열면 다시 접힌다)
+  function renderFolds() {
+    document.querySelectorAll(".foldable").forEach((sec) => {
+      const open = !sec.classList.contains("folded");
+      const b = sec.querySelector(".fold-btn");
+      b.setAttribute("aria-expanded", open);
+      b.textContent = open ? L("접기", "Collapse") : L("펼치기", "Expand");
+    });
+  }
+  function toggleFold(sec) {
+    sec.classList.toggle("folded");
+    renderFolds();
+  }
+
   function renderStats() {
+    renderGameStats();
+    renderFolds();
     const dates = [...S.days.keys()].filter((d) => inPeriod(d) && hasAny(d)).sort();
     const ids = activeMembers().map(([id]) => id);
 
@@ -2772,17 +2870,6 @@
       btn.setAttribute("aria-expanded", open);
       btn.addEventListener("click", () => toggleRecentRow(tr, btn, r.id));
       tr.children[1].append(btn);
-      // 이름 아래 작게: 회원으로 등록한 날짜 (예전 백업처럼 날짜가 없으면 생략)
-      const made = S.members.get(r.id).created_at;
-      const md = made ? new Date(made) : null;
-      if (md && !isNaN(md)) {
-        const reg = document.createElement("small");
-        reg.className = "reg num";
-        const dd = `${String(md.getFullYear()).slice(2)}.${md.getMonth() + 1}.${md.getDate()}`;
-        reg.textContent = L(`${dd} 등록`, `Added ${dd}`);
-        reg.title = L(`${ymd(md)} 등록`, `Added ${ymd(md)}`);
-        tr.children[1].append(reg);
-      }
       body.append(tr);
       if (open) body.append(recentRow(r.id, recentTeamGames(10, r.id)));
     });
@@ -2882,6 +2969,15 @@
     td.append(wrap);
     tr.append(td);
     return tr;
+  }
+
+  // 경기별 출전 표 정렬 (출전률순 · 이름순)
+  const GS_SORT_KEY = "soccer-local-gssort";
+  function setGsSort(v) {
+    S.gsSort = v === "name" ? "name" : "rate";
+    document.querySelectorAll("#gsSort [data-sort]").forEach((b) => b.setAttribute("aria-pressed", b.dataset.sort === S.gsSort));
+    try { localStorage.setItem(GS_SORT_KEY, S.gsSort); } catch (e) { /* 저장 불가 시 무시 */ }
+    renderGameStats();
   }
 
   function setRankSort(v) {
@@ -2996,6 +3092,16 @@
 
       const name = document.createElement("span");
       name.textContent = m.name;
+      // 이름 뒤에 작게: 회원으로 등록한 날짜 (예전 백업처럼 날짜가 없으면 생략)
+      const md = m.created_at ? new Date(m.created_at) : null;
+      if (md && !isNaN(md)) {
+        const reg = document.createElement("small");
+        reg.className = "reg num";
+        const dd = `${String(md.getFullYear()).slice(2)}.${md.getMonth() + 1}.${md.getDate()}`;
+        reg.textContent = L(`${dd} 등록`, `Added ${dd}`);
+        reg.title = L(`${ymd(md)} 등록`, `Added ${ymd(md)}`);
+        name.append(reg);
+      }
       const edit = document.createElement("button");
       edit.className = "row-btn";
       edit.textContent = L("수정", "Edit");
@@ -3303,6 +3409,15 @@
   $("rankSort").addEventListener("click", (e) => {
     const b = e.target.closest("[data-sort]");
     if (b) setRankSort(b.dataset.sort);
+  });
+  // 제목이나 펼치기 버튼을 누르면 그 칸을 접고 펼친다
+  document.querySelectorAll(".foldable").forEach((sec) => {
+    sec.querySelector(".fold-btn").addEventListener("click", () => toggleFold(sec));
+    sec.querySelector(".panel-head h2").addEventListener("click", () => toggleFold(sec));
+  });
+  $("gsSort").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sort]");
+    if (b) setGsSort(b.dataset.sort);
   });
 
   $("copyBtn").addEventListener("click", () => {
@@ -3649,7 +3764,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 105; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 106; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
@@ -3804,6 +3919,9 @@
   let savedSort = null;
   try { savedSort = localStorage.getItem(SORT_KEY); } catch (e) { savedSort = null; }
   setRankSort(savedSort || "rate");
+  let savedGsSort = null;
+  try { savedGsSort = localStorage.getItem(GS_SORT_KEY); } catch (e) { savedGsSort = null; }
+  setGsSort(savedGsSort || "rate");
 
   load().then(() => {
     askPersist();

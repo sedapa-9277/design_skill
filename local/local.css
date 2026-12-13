@@ -923,7 +923,8 @@ html, body { overscroll-behavior-y: none; }
 
 /* 요약 제목 옆 날짜, 통계 이름 아래 등록일 */
 .sum-date { margin-left: 4px; font-size: .82rem; font-weight: 500; color: var(--muted); }
-.rank td.nm .reg { display: block; margin-top: 1px; font-size: .68rem; color: var(--muted); }
+/* 회원 목록: 이름 뒤에 작게 등록 날짜 */
+.mlist li span .reg { margin-left: 6px; font-size: .72rem; font-weight: 400; color: var(--muted); }
 
 /* ---- 그림 저장 미리보기 ---- */
 body.modal-open { overflow: hidden; }
@@ -2035,3 +2036,55 @@ body.past-locked .att .cell, body.past-locked .att .all-link, body.past-locked .
 .att[data-games="day2"] th.day-all .of { color: var(--muted); }
 /* 경기별 출석체크 표 아래 교체 안내 */
 .att-sub-tip { margin-top: 10px; text-align: center; word-break: keep-all; }
+
+/* 경기별 출전 (최근 1개월): 이름 · 날짜별 뛴 경기 수(진할수록 많이) · 합계 · 교체 · 출전률 */
+.game-stats .gs-period { font-family: var(--font-body); font-size: .82rem; font-weight: 400; }
+.gs-scroll { overflow-x: auto; margin: 0 -2px; }
+table.gs { width: 100%; border-collapse: collapse; font-size: .88rem; }
+.gs th { font-size: .72rem; color: var(--muted); font-weight: 700; padding: 6px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; text-align: left; }
+.gs td { padding: 6px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.gs .nm { position: sticky; left: 0; z-index: 1; background: var(--surface); max-width: 6.5em; overflow: hidden; text-overflow: ellipsis; padding-right: 8px; }
+.gs th.d { text-align: center; line-height: 1.15; }
+.gs th.d b { display: block; color: var(--fg); font-size: .78rem; }
+.gs th.d small { font-weight: 400; font-size: .66rem; }
+.gs .r { text-align: right; }
+.gs td.r .of { color: var(--muted); font-size: .75rem; }
+/* 출전률: 날짜가 많아도 한 화면에 들어오게 숫자 위, 짧은 막대 아래로 쌓는다 */
+.gs .rt { width: 40px; padding-left: 6px; }
+.gs .rt .rate { min-width: 0; flex-direction: column-reverse; align-items: stretch; gap: 3px; }
+.gs .rt .rate .bar { flex: none; height: 5px; }
+.gs .rt .rate em { width: auto; text-align: center; font-size: .78rem; }
+.gs td.c { position: relative; text-align: center; min-width: 30px; font-weight: 700; border-left: 2px solid var(--surface); color: var(--muted); }
+.gs td.c[data-lv="1"] { background: color-mix(in srgb, var(--pitch) 18%, transparent); color: var(--fg); }
+.gs td.c[data-lv="2"] { background: color-mix(in srgb, var(--pitch) 36%, transparent); color: var(--fg); }
+.gs td.c[data-lv="3"] { background: color-mix(in srgb, var(--pitch) 60%, transparent); color: var(--chalk); }
+.gs td.c[data-lv="4"] { background: var(--pitch); color: var(--chalk); }
+.gs .sub-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--bar-mid); }
+.gs .empty-cell { text-align: center; padding: 18px 6px; }
+/* 경기별 출전: 한 화면에 사람이 많이 보이도록 줄 높이를 낮춘다 */
+.gs-bar { margin-bottom: 8px; }
+.gs td { padding: 2px 4px; line-height: 1.25; font-size: .84rem; }
+.gs td.nm { padding-right: 8px; }
+.gs td.c { height: 26px; font-size: .82rem; }
+.gs .sub-dot { top: 3px; right: 3px; width: 5px; height: 5px; }
+.gs .rt .rate { gap: 2px; }
+.gs .rt .rate .bar { height: 4px; }
+.gs .rt .rate em { font-size: .72rem; line-height: 1.1; }
+
+/* 참석 통계 · 경기별 출전 접기/펼치기: 접히면 제목 줄만 남긴다 */
+.foldable .panel-head h2 { cursor: pointer; user-select: none; }
+.fold-btn {
+  margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex: none;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--surface-2); color: var(--fg);
+  padding: 5px 12px; font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer;
+}
+.fold-btn::after {
+  content: ""; width: 6px; height: 6px;
+  border-right: 1.8px solid currentColor; border-bottom: 1.8px solid currentColor;
+  transform: rotate(45deg) translateY(-2px); transition: transform .15s;
+}
+.fold-btn[aria-expanded="true"]::after { transform: rotate(-135deg) translateY(-1px); }
+.foldable .panel-head .chips { order: 3; flex-basis: 100%; }
+.foldable.folded > :not(.panel-head) { display: none; }
+.foldable.folded .panel-head { margin-bottom: 0; }
+.foldable.folded .panel-head .chips { display: none; }
