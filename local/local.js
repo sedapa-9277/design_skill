@@ -265,6 +265,8 @@
           (day.lineup[t] ||= {})[`g${g}`] = out;
         }
       }
+      // 경기별 출석체크 화면에서 입력한 팀 표시 (팀 구분값만)
+      for (const t of Object.keys(v.byGame || {})) if (teams.has(t) && v.byGame[t] === true) (day.byGame ||= {})[t] = true;
       if (Object.keys(day.att).length || Object.keys(day.lineup).length) days.set(d, day);
     }
     // 팀 이름 (예전 백업 파일에는 없을 수 있다)
@@ -386,7 +388,21 @@
     if (!day) return;
     for (const [mid, gs] of Object.entries(day.att)) if (!Object.keys(gs).length) delete day.att[mid];
     for (const [t, games] of Object.entries(day.lineup)) if (!Object.keys(games).length) delete day.lineup[t];
+    // 경기별 표시: 그 팀 기록(출석·포지션)이 남지 않으면 함께 지운다
+    if (day.byGame) {
+      for (const t of Object.keys(day.byGame)) {
+        if (!day.lineup[t] && !Object.keys(day.att).some((mid) => S.members.get(mid)?.team === t)) delete day.byGame[t];
+      }
+      if (!Object.keys(day.byGame).length) delete day.byGame;
+    }
     if (!Object.keys(day.att).length && !Object.keys(day.lineup).length) S.days.delete(date);
+  }
+
+  // 그날 그 회원의 팀을 '경기별 출석체크로 입력한 날'로 표시한다 (1경기만 체크해도 통계의 경기별 출전에 잡히게)
+  function dbMarkByGame(date, mid) {
+    const t = S.members.get(mid)?.team;
+    const day = S.days.get(date);
+    if (t && day) (day.byGame ||= {})[t] = true;
   }
 
   function slotsOf(day, team, g) {
@@ -592,6 +608,7 @@
     if (!day) return;
     for (const mid of Object.keys(day.att)) if (S.members.get(mid)?.team === team) delete day.att[mid];
     delete day.lineup[team];
+    if (day.byGame) delete day.byGame[team];
     tidyDay(date);
   }
 
@@ -606,6 +623,7 @@
       delete day.att[mid];
     }
     if (day.lineup[team]) { target.lineup[team] = day.lineup[team]; delete day.lineup[team]; }
+    if (day.byGame?.[team]) { (target.byGame ||= {})[team] = true; delete day.byGame[team]; }
     // 그날 출석으로 부상이 풀린 회원은 풀린 날짜도 함께 옮긴다
     for (const m of S.members.values()) if (m.team === team && m.healedOn === from) m.healedOn = to;
     tidyDay(from);
@@ -682,7 +700,12 @@
     const msg = (reinjured) => reinjured
       ? L(`${memberName(mid)} 님은 아직 경기에 나오지 않아 다시 부상으로 표시했습니다.`, `${memberName(mid)} hasn't played yet, so they're marked injured again.`)
       : base;
-    return write(() => dbSetAttendance(date, mid, games, on), msg);
+    const byGame = on && S.attMode !== "day";
+    return write(() => {
+      const r = dbSetAttendance(date, mid, games, on);
+      if (byGame) dbMarkByGame(date, mid);
+      return r;
+    }, msg);
   }
 
   function isInjured(id) {
@@ -744,6 +767,7 @@
     const date = S.date;
     const done = write(() => {
       dbSetSub(date, mid, g, sub);
+      dbMarkByGame(date, mid); // 교체는 경기별 출석체크에서만 쓴다
       for (const [t, s] of slots) {
         const lu = S.days.get(date)?.lineup?.[t]?.[`g${g}`];
         if (lu && !lu.pos[s]) lu.pos[s] = mid;
@@ -2732,6 +2756,8 @@
   // 그날 이 팀이 '경기별 출석체크'로 기록했는지: 2경기 이상 체크했거나 교체 표시가 있으면 경기별 기록으로 본다.
   // (출석체크 방식은 1경기 칸 하나에만 기록하므로 구분된다)
   function isGameDay(date, ids) {
+    if (S.days.get(date)?.byGame?.[S.team]) return true; // 경기별 출석체크 화면에서 입력한 날
+    // 표시가 없는 예전 기록은 기록 모양으로 짐작한다
     return ids.some((id) => GAMES.some((g) => (g > 1 && attended(date, id, g)) || isSub(date, id, g)));
   }
   function renderGameStats() {
@@ -3778,7 +3804,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 107; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 108; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
