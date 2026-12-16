@@ -1798,7 +1798,8 @@
     if (already.length) parts.push(`<p><span class="pr-label">${L(`이미 출석 ${already.length}명`, `Already in: ${already.length}`)}</span> · ${who(already)}</p>`);
     if (missing.length) parts.push(`<p class="pr-miss"><span class="pr-label">${L(`못 찾은 이름 ${missing.length}개`, `Not found: ${missing.length}`)}</span> · ${missing.map(esc).join(", ")}</p>`);
     $("pasteResult").innerHTML = parts.join("");
-    $("pasteOk").disabled = !found.length;
+    // 읽은 이름이 하나라도 있으면 누를 수 있다 (새로 체크할 회원이 없으면 누를 때 이유를 알려 준다)
+    $("pasteOk").disabled = !(found.length || already.length || missing.length);
     $("pasteOk").textContent = found.length ? L(`${found.length}명 출석 체크`, `Check in ${found.length}`) : L("출석 체크", "Check in");
   }
 
@@ -1814,16 +1815,29 @@
     document.body.classList.remove("modal-open");
   }
   async function applyPaste() {
-    const { found } = parseRoster($("pasteInput").value);
-    if (!found.length || guardPast()) return;
+    const { found, already, missing } = parseRoster($("pasteInput").value);
+    // 새로 체크할 회원이 없으면 아무 일 없이 끝나지 않게 이유를 알려 준다
+    if (!found.length) {
+      if (already.length && !missing.length) {
+        closePaste();
+        toast(L(`추가된 인원이 없습니다.\n붙여넣은 ${already.length}명 모두 이미 출석입니다.`, `No one added.\nAll ${already.length} are already checked in.`), 3500);
+      } else if (already.length) {
+        toast(L(`새로 체크할 회원이 없습니다.\n이미 출석 ${already.length}명, 못 찾은 이름 ${missing.length}개`, `No one new to check in.\n${already.length} already in, ${missing.length} not found`), 3500);
+      } else {
+        toast(L(`명단에서 회원 이름을 찾지 못했습니다.\n회원 탭에 등록된 이름과 같은지 확인해 주세요.`, `No member names found in the list.\nCheck they match the names in Members.`), 3500);
+      }
+      return;
+    }
+    if (guardPast()) return;
     const others = found.filter((id) => S.members.get(id).team !== S.team).length;
     const date = S.date;
     closePaste();
     // 체크한 결과가 보이도록 출석체크 탭으로 바꾼다
     if (S.attMode !== "day") setAttMode("day");
     await write(() => { for (const id of found) dbSetAttendance(date, id, [1], true); },
-      others ? L(`${found.length}명을 출석 체크했습니다 (다른 팀 ${others}명 포함).`, `Checked in ${found.length} (${others} from other teams).`)
-             : L(`${found.length}명을 출석 체크했습니다.`, `Checked in ${found.length}.`));
+      (others ? L(`${found.length}명을 출석 체크했습니다 (다른 팀 ${others}명 포함).`, `Checked in ${found.length} (${others} from other teams).`)
+             : L(`${found.length}명을 출석 체크했습니다.`, `Checked in ${found.length}.`))
+        + (already.length ? L(`\n이미 출석 ${already.length}명은 그대로입니다.`, `\n${already.length} already in, unchanged.`) : ""));
   }
 
   async function shareBackup() {
@@ -2724,10 +2738,10 @@
     const panel = $("gameStatsPanel");
     const today = new Date();
     const from = ymd(new Date(today.getFullYear(), today.getMonth() - 1, today.getDate())); // 한 달 전 같은 날부터
-    const to = ymd(today);
+    // 끝은 정하지 않는다: 미리 입력한 앞으로의 모임 날짜도 위 참석 통계처럼 함께 보인다
     // 명단에서 뺀 회원 기록도 그날 진행 경기 수에는 넣는다 (표에는 지금 명단만)
     const allIds = teamMembers(true).map(([id]) => id);
-    const dates = [...S.days.keys()].filter((d) => d >= from && d <= to && isGameDay(d, allIds)).sort();
+    const dates = [...S.days.keys()].filter((d) => d >= from && isGameDay(d, allIds)).sort();
     panel.hidden = !dates.length;
     if (!dates.length) return;
 
@@ -3764,7 +3778,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 106; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 107; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
