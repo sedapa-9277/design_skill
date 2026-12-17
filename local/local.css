@@ -549,9 +549,7 @@ html, body { overscroll-behavior-y: none; }
 }
 .member-count { font-family: var(--font-body); font-size: .85rem; }
 .rank-scroll { overflow-x: auto; }
-#memberPanel .add-form { margin-bottom: 12px; }
-/* 영어 안내문구는 길어서 잘리므로 글자를 작게 */
-:root[lang="en"] #addInput::placeholder { font-size: .82rem; }
+#memberPanel .add-form { margin-bottom: 0; }
 .att td.name .row-btn { margin-top: 4px; }
 .tabbar { display: none; }
 
@@ -2088,3 +2086,9 @@ table.gs { width: 100%; border-collapse: collapse; font-size: .88rem; }
 .foldable.folded > :not(.panel-head) { display: none; }
 .foldable.folded .panel-head { margin-bottom: 0; }
 .foldable.folded .panel-head .chips { display: none; }
+
+/* 회원 추가 줄: 좁은 휴대폰·큰 글씨에서도 "추가" 버튼이 아래로 떨어지지 않게 입력칸이 줄어든다 */
+.add-form { flex-wrap: nowrap; }
+.add-form input { flex: 1 1 0; width: 0; }
+.add-hint { margin: 6px 2px 12px; font-size: .78rem; word-break: keep-all; }
+.add-form .btn { flex: none; white-space: nowrap; }
