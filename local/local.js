@@ -884,22 +884,30 @@
     const c = cv.getContext("2d");
     await loadImgFonts();
 
-    // 제목 줄 나누기: 1줄 "팀 · 1경기", 상대팀이 있으면 다음 줄에 "VS 상대팀" (VS는 빨강).
-    // 길면 글자를 줄이고, 그래도 넘치면 두 줄까지 나눈다
+    // 제목: "팀 · 1경기  VS 상대팀"을 한 줄에 (VS는 빨강). 한 줄에 안 들어가면
+    // 상대팀만 다음 줄로 내리고, 그래도 넘치면 두 줄까지 나눈다
     const opp = lineupOf(S.date, g).opp;
     const title = `${tn(S.team)} · ${L(`${g}경기`, `Game ${g}`)}`;
-    const tSize = fitFont(c, title, TW, 60, 40);
-    const VS = "VS ";
-    let oSize = 52, oppLines = [];
+    const VS = "  VS ";
+    let tSize = fitFont(c, title, TW, 76, 48);
+    let oneLine = !opp;
+    let oSize = tSize, oppLines = [];
     if (opp) {
-      oSize = fitFont(c, VS + opp, TW, 52, 40);
-      c.font = `700 ${oSize}px ${BODY}`;
-      oppLines = wrapText(c, opp, TW - c.measureText(VS).width).slice(0, 2);
+      const s = fitFont(c, title + VS + opp, TW, 76, 56);
+      if (c.measureText(title + VS + opp).width <= TW) {
+        oneLine = true;
+        tSize = oSize = s;
+      } else {
+        oSize = fitFont(c, "VS " + opp, TW, 60, 44);
+        c.font = `700 ${oSize}px ${BODY}`;
+        oppLines = wrapText(c, opp, TW - c.measureText("VS ").width).slice(0, 2);
+      }
     }
-    const tY = 84;
-    const oY = tY + 14 + oSize;
-    const metaY = (opp ? oY + (oppLines.length - 1) * (oSize + 10) : tY) + 56;
-    const HEAD = metaY + 44;
+    // 맨 위에 날짜·포메이션, 그 아래에 팀·경기 (상대팀)
+    const metaY = 64;
+    const tY = metaY + 24 + tSize;
+    const oY = tY + 16 + oSize;
+    const HEAD = (oneLine ? tY : oY + (oppLines.length - 1) * (oSize + 10)) + 40;
 
     const PW = W - PAD * 2, PH = Math.round(PW * 100 / 68);
     const H = HEAD + PH + PAD + 50;
@@ -915,21 +923,27 @@
     c.textBaseline = "alphabetic";
     c.font = `700 ${tSize}px ${BODY}`;
     c.fillText(title, PAD, tY, TW);
-    if (opp) {
-      // 상대팀은 오른쪽 정렬: 첫 줄 앞에 빨간 "VS"
+    if (opp && oneLine) {
+      // 경기 바로 옆에 빨간 "VS" + 상대팀
+      let x = PAD + c.measureText(title).width;
+      c.fillStyle = "#ff5a4e";
+      c.fillText(VS, x, tY);
+      x += c.measureText(VS).width;
+      c.fillStyle = "#ffffff";
+      c.fillText(opp, x, tY, W - PAD - x);
+    } else if (opp) {
+      // 다음 줄 왼쪽부터: 첫 줄 앞에 빨간 "VS"
       c.font = `700 ${oSize}px ${BODY}`;
-      const vsW = c.measureText(VS).width;
-      c.textAlign = "right";
+      const vsW = c.measureText("VS ").width;
       oppLines.forEach((t, n) => {
         const y = oY + n * (oSize + 10);
-        c.fillStyle = "#ffffff";
-        c.fillText(t, W - PAD, y, TW - vsW);
         if (n === 0) {
           c.fillStyle = "#ff5a4e";
-          c.fillText(VS, W - PAD - Math.min(c.measureText(t).width, TW - vsW), y);
+          c.fillText("VS ", PAD, y);
         }
+        c.fillStyle = "#ffffff";
+        c.fillText(t, PAD + vsW, y, TW - vsW);
       });
-      c.textAlign = "left";
     }
     c.font = `500 32px ${BODY}`;
     c.fillStyle = "#b9d7c2";
@@ -3804,7 +3818,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 109; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 111; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
