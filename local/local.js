@@ -911,8 +911,15 @@
 
     const PW = W - PAD * 2, PH = Math.round(PW * 100 / 68);
     const H = HEAD + PH + PAD + 50;
+    // 폰 사진 앱에서 아래 메뉴에 가리지 않게: 그림 내용은 전체 높이의 80%,
+    // 나머지는 위아래에 반씩 검정 여백
+    const FULL_H = Math.round(H / 0.8);
+    const OFF_Y = Math.round((FULL_H - H) / 2);
     cv.width = W;
-    cv.height = H;
+    cv.height = FULL_H;
+    c.fillStyle = "#000000";
+    c.fillRect(0, 0, W, FULL_H);
+    c.translate(0, OFF_Y);
 
     const round = (x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
 
@@ -973,6 +980,25 @@
     round(X, Y, PW, PH, 22);
     c.lineWidth = 5;
     c.stroke();
+
+    // 맨 앞 줄(공격수)과 그다음 줄 사이에 반투명 "N경기".
+    // 맨 앞 줄은 가장 위 선수에서 8% 안쪽에 있는 선수들 (4-3-3의 윙어 포함)
+    {
+      const ys = spots.slice(1).map(([, , py]) => py);
+      const top = Math.min(...ys);
+      const front = Math.max(...ys.filter((y) => y - top <= 8));
+      const next = Math.min(...ys.filter((y) => y - top > 8));
+      const y1 = Y + (PH * front) / 100 + 62 + 68; // 앞 줄 이름표 아래
+      const y2 = Y + (PH * next) / 100 - 62;        // 다음 줄 동그라미 위
+      c.save();
+      c.globalAlpha = 0.5;
+      c.fillStyle = "#ffffff";
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.font = `800 ${Math.max(60, Math.min(120, Math.round((y2 - y1) * 0.7)))}px ${BODY}`;
+      c.fillText(L(`${g}경기`, `Game ${g}`), X + PW / 2, (y1 + y2) / 2, PW - 80);
+      c.restore();
+    }
 
     // 선수 (설정의 포지션 색상이 컬러면 화면과 같은 색으로)
     const colored = posColorMode() === "color";
@@ -3818,7 +3844,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 111; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 113; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
