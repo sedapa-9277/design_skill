@@ -306,7 +306,7 @@ table.rank { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .rank .pos { width: 2.2em; color: var(--muted); }
 .rank tr.top .pos { color: var(--pitch); font-weight: 700; }
 .rate { display: flex; align-items: center; gap: 8px; min-width: 120px; }
-/* 참석률 막대: 배경 칸을 또렷하게, 참석률(70%↑ 초록 · 40%↑ 노랑 · 그 아래 주황빨강)에 따라 색을 나눈다 */
+/* 출석률 막대: 배경 칸을 또렷하게, 출석률(70%↑ 초록 · 40%↑ 노랑 · 그 아래 주황빨강)에 따라 색을 나눈다 */
 :root { --bar-track: #c5d3c8; --bar-mid: #d99a12; --bar-lo: #d2502a; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) { --bar-track: #4d6355; --bar-edge: #ffffff24; --bar-mid: #f2c53a; --bar-lo: #ef7a52; }
@@ -1065,7 +1065,7 @@ body.modal-open { overflow: hidden; }
 .btn-danger .left { display: inline-block; margin-left: 4px; padding: 1px 8px; border-radius: 999px; background: #ffffff33; font-size: .82em; font-weight: 700; }
 .btn-danger:disabled { border-color: var(--line); color: var(--muted); cursor: default; }
 
-/* 이날 요약: 칸 2개 (참석 인원, 진행 경기) */
+/* 이날 요약: 칸 2개 (출석 인원, 진행 경기) */
 .tiles { grid-template-columns: repeat(2, 1fr); }
 
 /* 삭제 버튼: 어느 테마에서나 잘 보이는 빨강 */
@@ -1101,7 +1101,7 @@ body.modal-open { overflow: hidden; }
   .btn-danger:hover:not(:disabled):not(.confirm) { background: var(--danger-bg); filter: none; }
 }
 
-/* 참석 통계: 요약 줄을 없앤 뒤 정렬 버튼만 오른쪽에 */
+/* 출석 통계: 요약 줄을 없앤 뒤 정렬 버튼만 오른쪽에 */
 .stats-bar { justify-content: flex-end; }
 
 /* 출석판: 한 사람당 줄 높이를 줄여 한 화면에 더 많이 */
@@ -1131,7 +1131,7 @@ body.modal-open { overflow: hidden; }
   .att td.name { max-width: 6em; }
 }
 
-/* 출석판: 경기별 참석 초기화 (작게) */
+/* 출석판: 경기별 출석 초기화 (작게) */
 .game-reset {
   display: block;
   margin: 3px auto 0;
@@ -1424,7 +1424,7 @@ body.locked #memberPanel .row-actions:has(.injury.on) .row-btn:not(.injury) { di
   letter-spacing: -.02em;
 }
 
-/* ---- 포지션 없이 참석만 체크한 칸: "참" 대신 귀여운 축구공 (DB 버전과 같은 그림) ---- */
+/* ---- 포지션 없이 체크만 한 칸: "참" 대신 귀여운 축구공 (DB 버전과 같은 그림) ---- */
 .att .cell:not(.pos):not(.sub)[aria-pressed="true"] {
   border-color: transparent;
   color: transparent;
@@ -2069,7 +2069,7 @@ table.gs { width: 100%; border-collapse: collapse; font-size: .88rem; }
 .gs .rt .rate .bar { height: 4px; }
 .gs .rt .rate em { font-size: .72rem; line-height: 1.1; }
 
-/* 참석 통계 · 경기별 출전 접기/펼치기: 접히면 제목 줄만 남긴다 */
+/* 출석 통계 · 경기별 출전 접기/펼치기: 접히면 제목 줄만 남긴다 */
 .foldable .panel-head h2 { cursor: pointer; user-select: none; }
 .fold-btn {
   margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex: none;
@@ -2092,3 +2092,8 @@ table.gs { width: 100%; border-collapse: collapse; font-size: .88rem; }
 .add-form input { flex: 1 1 0; width: 0; }
 .add-hint { margin: 6px 2px 12px; font-size: .78rem; word-break: keep-all; }
 .add-form .btn { flex: none; white-space: nowrap; }
+
+/* ---------- "출석만" 버튼: 왔지만 경기는 뛰지 않은 회원 (경기별 출석체크) ---------- */
+.att td.name .only-btn[aria-pressed="true"] { background: #5d6f64; border-color: #5d6f64; color: #fff; font-weight: 700; }
+.att td.name .only-btn.off { border-color: var(--line); color: var(--muted); }
+.att-sub-tip + .att-sub-tip { margin-top: 4px; }

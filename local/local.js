@@ -78,7 +78,7 @@
     rankOpen: null,           // 통계에서 최근 10경기를 펼친 회원 id
     shownGames: new Map(),    // "date|팀" -> 출석판에 직접 늘려 둔 경기 수
     confirmDeleteDay: null,   // "date|팀": 날짜 기록 삭제 확인 중
-    confirmClearGame: null,   // "date|팀|gN": 경기 참석 초기화 확인 중
+    confirmClearGame: null,   // "date|팀|gN": 경기 출전 초기화 확인 중
     teamNames: FRESH_TEAM_NAMES(),   // 팀 구분값 -> 화면에 보이는 팀 이름
     teamActive: FRESH_TEAM_ACTIVE(), // 팀 구분값 -> 사용 중인지 (최소 1팀)
     addingTeam: false,        // 회원 관리에서 새 팀 이름 입력 중
@@ -119,6 +119,10 @@
   // 출석 값이 "sub"이면 교체로 들어온 경기 (출석으로 센다)
   function isSub(date, mid, g) {
     return S.days.get(date)?.att?.[mid]?.[`g${g}`] === "sub";
+  }
+  // "출석만": 모임에는 왔지만 경기는 뛰지 않음 (출석으로 세고 출전 경기 수에는 넣지 않는다)
+  function isInOnly(date, mid) {
+    return S.days.get(date)?.att?.[mid]?.in === true && !GAMES.some((g) => attended(date, mid, g));
   }
   // 지금 고른 팀의 회원만 (명단에서 뺀 회원 포함 여부 선택)
   function teamMembers(includeInactive) {
@@ -249,6 +253,8 @@
           const v = gs[`g${g}`];
           if (v === true || v === "sub") (day.att[mid] ||= {})[`g${g}`] = v;
         }
+        // 출석만: 뛴 경기가 없을 때만 뜻이 있다
+        if (gs.in === true && !day.att[mid]) day.att[mid] = { in: true };
       }
       for (const [t, games] of Object.entries(v.lineup || {})) {
         if (!teams.has(t) || !games) continue;
@@ -432,8 +438,11 @@
     const day = dayOf(S.days, date);
     for (const g of games) {
       // 이미 출석(교체 포함)이면 그대로 둔다
-      if (on) { const gs = (day.att[mid] ||= {}); gs[`g${g}`] ||= true; continue; }
-      if (day.att[mid]) delete day.att[mid][`g${g}`];
+      if (on) { const gs = (day.att[mid] ||= {}); gs[`g${g}`] ||= true; delete gs.in; continue; }
+      if (day.att[mid]) {
+        delete day.att[mid][`g${g}`];
+        if (games.length === GAMES.length) delete day.att[mid].in; // 그날 출석을 통째로 끄면 "출석만"도 지운다
+      }
       for (const [t] of TEAMS) {
         const pos = slotsOf(day, t, g);
         for (const [s, v] of Object.entries(pos)) if (v === mid) delete pos[s];
@@ -455,7 +464,20 @@
     const m = S.members.get(mid);
     if (!m) fail("no_member");
     healInjury(m, date);
-    (dayOf(S.days, date).att[mid] ||= {})[`g${g}`] = sub ? "sub" : true;
+    const gs = (dayOf(S.days, date).att[mid] ||= {});
+    gs[`g${g}`] = sub ? "sub" : true;
+    delete gs.in;
+  }
+  // 출석만 표시/해제. 켜면 출석체크로 넣어 둔 1경기 출석을 대신한다 (뛴 기록이 있는지는 부르는 쪽에서 먼저 확인).
+  // 뛴 것이 아니므로 부상 표시는 풀지 않고, 그날 체크로 풀렸던 부상은 되돌린다
+  function dbSetInOnly(date, mid, on) {
+    const m = S.members.get(mid);
+    if (!m) fail("no_member");
+    const day = dayOf(S.days, date);
+    if (on) day.att[mid] = { in: true };
+    else delete day.att[mid];
+    tidyDay(date);
+    return restoreInjuryIfUnplayed(m, mid, date);
   }
   function dbPlace(date, team, g, slot, mid, formation) {
     if (mid && S.members.get(mid)?.team !== team) fail("wrong_team");
@@ -464,7 +486,9 @@
       healInjury(S.members.get(mid), date);
       for (const [s, v] of Object.entries(lu.pos)) if (v === mid) delete lu.pos[s];
       lu.pos[`s${slot}`] = mid;
-      (S.days.get(date).att[mid] ||= {})[`g${g}`] = true;
+      const gs = (S.days.get(date).att[mid] ||= {});
+      gs[`g${g}`] = true;
+      delete gs.in;
     } else {
       delete lu.pos[`s${slot}`];
     }
@@ -708,6 +732,27 @@
     }, msg);
   }
 
+  // 실제로 뛴 기록인지: 출석체크는 1경기 칸 하나에 기록되므로, 포지션·교체 없이 1경기 하나뿐이면 "출석만"으로 바꿀 수 있다
+  function hasPlayRecord(date, mid) {
+    const played = GAMES.filter((g) => attended(date, mid, g));
+    if (!played.length) return false;
+    if (played.length > 1 || played[0] !== 1 || isSub(date, mid, 1)) return true;
+    return Object.values(S.days.get(date).lineup).some((games) => Object.values(games).some((lu) => Object.values(lu.pos || {}).includes(mid)));
+  }
+  // 경기별 출석체크의 "출석만" 버튼: 표시/해제. 뛴 기록이 있으면 지우지 않고 안내만 한다
+  function toggleInOnly(mid) {
+    if (guardPast()) return;
+    const date = S.date, name = memberName(mid);
+    if (hasPlayRecord(date, mid)) {
+      toast(L(`${name} 님은 뛴 기록이 있습니다. '출석만'으로 바꾸려면 동그라미를 먼저 해제해 주세요.`,
+        `${name} has games recorded. Uncheck the circles first to mark them as attended only.`));
+      return;
+    }
+    const on = !isInOnly(date, mid);
+    write(() => dbSetInOnly(date, mid, on), (reinjured) => reinjured
+      ? L(`${name} 님은 아직 경기에 나오지 않아 다시 부상으로 표시했습니다.`, `${name} hasn't played yet, so they're marked injured again.`) : null);
+  }
+
   function isInjured(id) {
     return !!S.members.get(id)?.injured;
   }
@@ -719,7 +764,7 @@
          : L(`${memberName(id)} 님의 부상 표시를 풀었습니다.`, `${memberName(id)} is no longer marked injured.`));
   }
 
-  // 출석 칸 누르기: 한 번 = 출석/해제 (바로 반영), 길게 누르기 = 교체 표시 켜기/끄기 (빈 칸이면 교체로 참석)
+  // 출석 칸 누르기: 한 번 = 출석/해제 (바로 반영), 길게 누르기 = 교체 표시 켜기/끄기 (빈 칸이면 교체로 출석)
   const LONG_PRESS_MS = 500;
   const SUB_HINT_KEY = "soccer-local-subhint";
   function toggleCell(mid, g) {
@@ -1081,8 +1126,8 @@
     const subAt = (id, g) => !dayMode && isSub(S.date, id, g);
     const posAt = (id, g) => (dayMode ? null : posLabel(S.date, id, g)); // 출석체크 그림은 늘 축구공(체크)
     const present = all.filter(([id]) => attendedDay(S.date, id)).length;
-    // 경기별 그림에서 "출석자만"을 고르면 보이는 경기 중 하나라도 체크(교체 포함)된 회원만
-    const list = !dayMode && attImgOnlyIn ? all.filter(([id]) => games.some((g) => isOn(id, g))) : all;
+    // 경기별 그림에서 "출석자만"을 고르면 보이는 경기 중 하나라도 체크(교체 포함)됐거나 출석만 한 회원만
+    const list = !dayMode && attImgOnlyIn ? all.filter(([id]) => isInOnly(S.date, id) || games.some((g) => isOn(id, g))) : all;
 
     const W = 1080, PAD = 22, HEAD = 190, TH = 70, FOOT = 70, GAP = 24;
     // 출석체크 방식은 칸이 하나라 여백이 많다: 회원이 많으면 두 줄(왼쪽·오른쪽)로 나눠 글씨를 키운다
@@ -1116,7 +1161,7 @@
     c.fillText(title, PAD, 92, W - PAD * 2);
     c.font = `500 32px ${BODY}`;
     c.fillStyle = "#b9d7c2";
-    c.fillText(`${label(S.date)}  ·  ${L(`참석 ${present}명 / ${all.length}명`, `Present ${present} / ${all.length}`)}`, PAD, 146, W - PAD * 2);
+    c.fillText(`${label(S.date)}  ·  ${L(`출석 ${present}명 / ${all.length}명`, `Present ${present} / ${all.length}`)}`, PAD, 146, W - PAD * 2);
 
     // 머리줄: 이름, 경기별 인원
     const colX = (bx, i) => bx + NAME_W + colW * i + colW / 2;
@@ -1160,13 +1205,20 @@
       c.textAlign = "left";
       c.font = `700 ${NAME_FONT}px ${BODY}`;
       c.fillStyle = hurt ? "rgba(255,255,255,.5)" : "#ffffff";
-      const nameMax = NAME_W - 30 - (hurt ? 64 : 0);
+      const only = isInOnly(S.date, id);
+      const onlyTag = only && !dayMode; // 출석체크 그림에서는 구분하지 않고 출석으로만 보인다
+      const nameMax = NAME_W - 30 - (hurt ? 64 : 0) - (onlyTag ? 100 : 0);
       c.fillText(m.name, bx + 22, cy + 1, nameMax);
+      let tagX = bx + 22 + Math.min(c.measureText(m.name).width, nameMax) + 10;
+      c.font = `700 20px ${BODY}`;
       if (hurt) {
-        const nw = Math.min(c.measureText(m.name).width, nameMax);
-        c.font = `700 20px ${BODY}`;
         c.fillStyle = "#ff8a7a";
-        c.fillText(L("부상", "Inj."), bx + 22 + nw + 10, cy + 2);
+        c.fillText(L("부상", "Inj."), tagX, cy + 2);
+        tagX += c.measureText(L("부상", "Inj.")).width + 10;
+      }
+      if (onlyTag) {
+        c.fillStyle = "#b9c7be";
+        c.fillText(L("출석만", "Here only"), tagX, cy + 2);
       }
       c.textAlign = "center";
       games.forEach((g, i) => {
@@ -1199,7 +1251,7 @@
           c.font = `700 ${pos.length > 2 ? 17 : 20}px ${BODY}`;
           c.fillText(pos, cx, cy + 1, R * 2 - 4);
         } else {
-          // 참석만 체크: 초록 체크 표시
+          // 체크만 한 칸: 초록 체크 표시
           c.strokeStyle = "#1f7a3e";
           c.lineWidth = 5;
           c.lineCap = "round";
@@ -2244,7 +2296,7 @@
     const placedAt = new Map(slots.map((v, k) => [v, k]).filter(([v]) => v));
     // 최근 N번 모임(보고 있는 날짜까지, N은 설정에서 1~5) 중 한 번도 안 나온 회원은 구분선 아래로 보내고 흐리게
     const recentN = [...S.days.keys()].filter((d) => d <= S.date && hasAny(d)).sort().slice(-S.absentN);
-    const cameRecently = (id) => recentN.some((d) => GAMES.some((g) => attended(d, id, g)));
+    const cameRecently = (id) => recentN.some((d) => attendedDay(d, id));
     const order = (a, b) => (placedAt.has(a[0]) - placedAt.has(b[0])) || a[1].name.localeCompare(b[1].name, "ko");
     // 부상자는 맨 아래 따로 (이미 이 경기에 넣은 사람은 제외)
     const hurt = ([id]) => isInjured(id) && !placedAt.has(id);
@@ -2302,7 +2354,7 @@
     picker.append(sum, head, list);
   }
 
-  // 한 경기의 이 팀 참석을 모두 해제 (그 경기 포지션 배치에서도 빠진다)
+  // 한 경기의 이 팀 출석을 모두 해제 (그 경기 포지션 배치에서도 빠진다)
   function clearGame(g, key) {
     if (guardPast()) return;
     if (S.confirmClearGame !== key) {
@@ -2313,7 +2365,7 @@
     }
     S.confirmClearGame = null;
     const date = S.date, team = S.team;
-    write(() => dbClearTeamGame(date, team, g), (n) => L(`${g}경기 참석 ${n}명을 초기화했습니다.`, `Cleared ${n} check-ins for game ${g}.`));
+    write(() => dbClearTeamGame(date, team, g), (n) => L(`${g}경기 출전 ${n}명을 초기화했습니다.`, `Cleared ${n} check-ins for game ${g}.`));
   }
 
   // 출석판에 보이는 경기 수: 기본 4경기, 직접 늘리거나 줄인 수 (2~6), 기록이 있는 경기는 항상 보인다
@@ -2336,7 +2388,8 @@
   // ---------- 출석 방식: "game" = 경기별 출석체크(경기마다), "day" = 출석체크(그날 한 칸) ----------
   const ATTMODE_KEY = "soccer-local-attmode";
   const PICK_ONLY_KEY = "soccer-local-pickonlyin";
-  function attendedDay(date, mid) { return GAMES.some((g) => attended(date, mid, g)); }
+  // 그날 왔는지 (한 경기라도 뛰었거나 출석만)
+  function attendedDay(date, mid) { return GAMES.some((g) => attended(date, mid, g)) || isInOnly(date, mid); }
   function setAttMode(v) {
     S.attMode = v === "day" ? "day" : "game";
     try { localStorage.setItem(ATTMODE_KEY, S.attMode); } catch (e) { /* 저장 불가 시 이번만 적용 */ }
@@ -2352,9 +2405,10 @@
     document.querySelectorAll(".game-date").forEach((el) => { el.textContent = dateText; });
     $("attNote").textContent = day
       ? L("이름 옆 동그라미를 누르면 오늘 출석으로 표시됩니다", "Tap the circle to mark that member present today")
-      : L("동그라미를 누르면 해당 경기 참석으로 표시됩니다", "Tap a circle to mark that member present for the game");
+      : L("동그라미를 누르면 해당 경기 출전으로 표시됩니다", "Tap a circle to mark that member present for the game");
     // 경기별 출석체크: 표 아래에 교체(길게 누르기) 안내를 늘 보여 준다 (회원이 없으면 숨김)
     $("attSubTip").hidden = day || !activeMembers().length;
+    $("attInTip").hidden = $("attSubTip").hidden;
   }
   // 출석체크 칸: 켜면 1경기 출석으로 기록하고, 끄면 그날 모든 경기 출석을 지운다 (포지션에서도 빠진다)
   function toggleDay(mid) {
@@ -2415,7 +2469,7 @@
     const td = document.createElement("td");
     const b = document.createElement("button");
     const on = attendedDay(S.date, id);
-    // 출석체크 칸은 포지션에 들어갔어도 늘 축구공으로 (포지션은 포지션 화면에서)
+    // 출석체크 칸은 포지션에 들어갔어도 늘 축구공으로 (포지션은 포지션 화면에서). "출석만"인 회원도 똑같이 보인다
     b.className = "cell";
     b.textContent = "";
     b.setAttribute("aria-pressed", on);
@@ -2439,7 +2493,7 @@
     // 영어는 칸이 좁아 "G1"처럼 줄여 쓴다
     head.innerHTML = `<th class="name">${L("이름", "Name")}</th>${games.map((g, i) =>
       `<th>${L(`${g}경기`, `G${g}`)}<span class="cnt num">${counts[i]}</span></th>`).join("")}`;
-    // 경기별 참석 초기화: 체크된 사람이 있을 때만 작게 표시, 한 번 더 눌러야 실행
+    // 경기별 출석 초기화: 체크된 사람이 있을 때만 작게 표시, 한 번 더 눌러야 실행
     games.forEach((g, i) => {
       if (!counts[i]) {
         // 체크가 없는 경기는 같은 높이의 빈 자리만 둔다 (경기 이름 줄이 어긋나지 않게)
@@ -2456,8 +2510,8 @@
       b.type = "button";
       b.className = "game-reset" + (confirming ? " confirm" : "");
       b.textContent = confirming ? L("확인", "OK") : L("초기화", "Clear");
-      b.title = L(`${g}경기 참석 모두 해제`, `Uncheck everyone in game ${g}`);
-      b.setAttribute("aria-label", confirming ? L(`${g}경기 참석 초기화 확인`, `Confirm clearing game ${g}`) : L(`${g}경기 참석 초기화`, `Clear game ${g}`));
+      b.title = L(`${g}경기 출전 모두 해제`, `Uncheck everyone in game ${g}`);
+      b.setAttribute("aria-label", confirming ? L(`${g}경기 출전 초기화 확인`, `Confirm clearing game ${g}`) : L(`${g}경기 출전 초기화`, `Clear game ${g}`));
       b.addEventListener("click", () => clearGame(g, key));
       head.children[i + 1].prepend(b);
     });
@@ -2517,7 +2571,7 @@
       const tr = document.createElement("tr");
       const n = GAMES.filter((g) => attended(S.date, id, g)).length;
 
-      // 이름 한 줄 + 아래 작은 줄("3경기 · 전 경기")로 줄 높이를 줄인다
+      // 이름 한 줄 + 아래 작은 줄("출석만" 버튼)로 줄 높이를 줄인다
       const tdName = document.createElement("td");
       tdName.className = "name";
       const nm = document.createElement("span");
@@ -2535,16 +2589,17 @@
       }
       const sub = document.createElement("span");
       sub.className = "sub";
-      // 몇 경기 나왔는지는 동그라미로 보이므로, 아래 줄에는 "전 경기" 버튼만 둔다
+      // 몇 경기 나왔는지는 동그라미로 보이므로, 아래 줄에는 "출석만" 버튼만 둔다
       sub.title = n ? L(`${n}경기 출전`, `Played ${n} game${n === 1 ? "" : "s"}`) : L("불참", "Absent");
-      // "전 경기"는 지금 보이는 경기만 체크/해제한다
-      const all = document.createElement("button");
-      all.className = "all-link";
-      const full = games.every((g) => attended(S.date, id, g));
-      all.textContent = full ? L("전체 해제", "Clear all") : L("전 경기", "All games");
-      all.setAttribute("aria-label", `${m.name} ${full ? L("보이는 경기 모두 해제", "uncheck all shown games") : L("보이는 경기 모두 참석", "check all shown games")}`);
-      all.addEventListener("click", () => setGames(id, games, !full));
-      sub.append(all);
+      // "출석만": 왔지만 뛰지 않은 회원 표시/해제. 뛴 기록이 있는 회원은 흐리게 (누르면 안내)
+      const only = document.createElement("button");
+      only.type = "button";
+      only.className = "all-link only-btn" + (hasPlayRecord(S.date, id) ? " off" : "");
+      only.textContent = L("출석만", "Here only");
+      only.setAttribute("aria-pressed", isInOnly(S.date, id));
+      only.setAttribute("aria-label", L(`${m.name} 출석만 (경기는 안 뜀)`, `${m.name} attended only (didn't play)`));
+      only.addEventListener("click", () => toggleInOnly(id));
+      sub.append(only);
       tdName.append(nm, sub);
       tr.append(tdName);
 
@@ -2552,13 +2607,13 @@
         const td = document.createElement("td");
         const b = document.createElement("button");
         const on = attended(S.date, id, g);
-        // 교체로 들어온 경기는 "교체", 포지션에 들어간 경기는 포지션 이름, 참석만 체크한 경기는 축구공 그림
+        // 교체로 들어온 경기는 "교체", 포지션에 들어간 경기는 포지션 이름, 체크만 한 경기는 축구공 그림
         const sub = on && isSub(S.date, id, g);
         const pos = on && !sub ? posLabel(S.date, id, g) : null;
         b.className = "cell" + (sub ? " sub" : pos ? ` pos role-${posRole(pos)}` : "");
         b.textContent = sub ? L("교체", "Sub") : on ? pos || "" : g;
         b.setAttribute("aria-pressed", on);
-        b.setAttribute("aria-label", L(`${m.name} ${g}경기 ${sub ? "교체 참석" : on ? "참석" + (pos ? ` ${pos}` : "") : "미참석"}`,
+        b.setAttribute("aria-label", L(`${m.name} ${g}경기 ${sub ? "교체 출전" : on ? "출전" + (pos ? ` ${pos}` : "") : "미출전"}`,
           `${m.name} game ${g} ${sub ? "present as sub" : on ? "present" + (pos ? ` ${pos}` : "") : "absent"}`));
         b.title = L("길게 누르면 교체 표시", "Press and hold to mark as sub");
         bindCellPress(b, id, g);
@@ -2581,11 +2636,14 @@
     }));
     const people = new Set();
     games.forEach(({ people: p }) => p.forEach((n) => people.add(n)));
-    return { games, people };
+    // 출석만 한 사람 (출석 인원에는 넣고 경기 명단에는 넣지 않는다)
+    const only = ids.filter((id) => isInOnly(date, id)).map(memberName).sort((a, b) => a.localeCompare(b, "ko"));
+    only.forEach((n) => people.add(n));
+    return { games, people, only };
   }
 
   function renderSide() {
-    const { games, people } = dayRoster(S.date);
+    const { games, people, only } = dayRoster(S.date);
     $("sumDate").textContent = label(S.date);
     $("tPeople").textContent = people.size;
     $("tGames").textContent = games.filter((x) => x.people.length).length;
@@ -2625,8 +2683,18 @@
       div.append(gs, " ", txt);
       r.append(div);
     }
-    // 맨 아래: 이날 한 경기도 안 나온 회원 (명단에서 뺀 회원 제외)
-    const absent = activeMembers().filter(([id]) => !GAMES.some((g) => attended(S.date, id, g))).map(([, m]) => m.name);
+    if (only.length) {
+      const div = document.createElement("div");
+      const gs = document.createElement("span");
+      gs.className = "g";
+      gs.textContent = L(`출석만 ${only.length}명`, `Attended only · ${only.length}`);
+      const txt = document.createElement("span");
+      txt.textContent = only.join(", ");
+      div.append(gs, " ", txt);
+      r.append(div);
+    }
+    // 맨 아래: 이날 오지 않은 회원 (명단에서 뺀 회원 제외)
+    const absent = activeMembers().filter(([id]) => !attendedDay(S.date, id)).map(([, m]) => m.name);
     const ab = document.createElement("div");
     ab.className = "absent";
     const as = document.createElement("span");
@@ -2702,10 +2770,11 @@
   }
 
   function rosterText() {
-    const { games, people } = dayRoster(S.date);
+    const { games, people, only } = dayRoster(S.date);
     const lines = [L(`[${label(S.date, true)} ${tn(S.team)} 출석]`, `[${tn(S.team)} attendance ${label(S.date, true)}]`)];
     for (const { g, people: p } of games) if (p.length) lines.push(L(`${g}경기 (${p.length}명): ${p.join(", ")}`, `Game ${g} (${p.length}): ${p.join(", ")}`));
-    lines.push(L(`총 참석 ${people.size}명`, `Total present: ${people.size}`));
+    if (only.length) lines.push(L(`출석만 (${only.length}명): ${only.join(", ")}`, `Attended only (${only.length}): ${only.join(", ")}`));
+    lines.push(L(`총 출석 ${people.size}명`, `Total present: ${people.size}`));
     return lines.join("\n");
   }
 
@@ -2725,12 +2794,12 @@
     return xlsxLoading;
   }
 
-  // 팀 한 개의 시트 내용: [날짜, 인원, 출석자 명단] (그날 한 경기라도 나온 사람, 이름순)
+  // 팀 한 개의 시트 내용: [날짜, 인원, 출석자 명단] (그날 온 사람, 출석만 포함, 이름순)
   function teamExportRows(team) {
     const ids = [...S.members.entries()].filter(([, m]) => m.team === team).map(([id]) => id);
     const rows = [];
     for (const d of [...S.days.keys()].filter(inPeriod).sort()) {
-      const names = ids.filter((id) => GAMES.some((g) => attended(d, id, g)))
+      const names = ids.filter((id) => attendedDay(d, id))
         .map(memberName).sort((a, b) => a.localeCompare(b, "ko"));
       if (!names.length) continue;
       const day = parseYmd(d);
@@ -2804,7 +2873,7 @@
     const panel = $("gameStatsPanel");
     const today = new Date();
     const from = ymd(new Date(today.getFullYear(), today.getMonth() - 1, today.getDate())); // 한 달 전 같은 날부터
-    // 끝은 정하지 않는다: 미리 입력한 앞으로의 모임 날짜도 위 참석 통계처럼 함께 보인다
+    // 끝은 정하지 않는다: 미리 입력한 앞으로의 모임 날짜도 위 출석 통계처럼 함께 보인다
     // 명단에서 뺀 회원 기록도 그날 진행 경기 수에는 넣는다 (표에는 지금 명단만)
     const allIds = teamMembers(true).map(([id]) => id);
     const dates = [...S.days.keys()].filter((d) => d >= from && isGameDay(d, allIds)).sort();
@@ -2875,7 +2944,7 @@
     }
   }
 
-  // 참석 통계 · 경기별 출전 접기/펼치기 버튼 글자 (처음에는 접힘, 앱을 다시 열면 다시 접힌다)
+  // 출석 통계 · 경기별 출전 접기/펼치기 버튼 글자 (처음에는 접힘, 앱을 다시 열면 다시 접힌다)
   function renderFolds() {
     document.querySelectorAll(".foldable").forEach((sec) => {
       const open = !sec.classList.contains("folded");
@@ -2895,7 +2964,7 @@
     const dates = [...S.days.keys()].filter((d) => inPeriod(d) && hasAny(d)).sort();
     const ids = activeMembers().map(([id]) => id);
 
-    // 참석률 = 참석한 모임 날짜 수 ÷ 기간 중 팀의 전체 모임 날짜 수 (그날 한 경기라도 나오면 참석)
+    // 출석률 = 출석한 모임 날짜 수 ÷ 기간 중 팀의 전체 모임 날짜 수 (그날 한 경기라도 나오거나 출석만 해도 출석)
     const meetingDays = dates.length;
     const stat = new Map(ids.map((id) => [id, { games: 0, days: 0 }]));
     for (const d of dates) {
@@ -2903,7 +2972,7 @@
         const n = GAMES.filter((g) => attended(d, id, g)).length;
         const s = stat.get(id);
         s.games += n;
-        if (n) s.days++;
+        if (n || isInOnly(d, id)) s.days++;
       }
     }
 
@@ -2924,7 +2993,7 @@
       body.append(tr);
       return;
     }
-    // 참석률순: # 는 참석률 순위(동점은 같은 순위). 이름순: # 는 1번부터 차례대로
+    // 출석률순: # 는 출석률 순위(동점은 같은 순위). 이름순: # 는 1번부터 차례대로
     let pos = 0, prev = null;
     rows.forEach((r, i) => {
       if (r.days !== prev) { pos = i + 1; prev = r.days; }
@@ -3016,15 +3085,16 @@
         c.title = L("모임 기록 없음", "No meeting");
       } else {
         const played = GAMES.filter((g) => attended(day, mid, g)).length;
-        if (played) hit++;
+        const came = attendedDay(day, mid);
+        if (came) hit++;
         const d = parseYmd(day);
-        c.className = "c " + (played ? "in" : "out");
+        c.className = "c " + (came ? "in" : "out");
         const m = document.createElement("small");
         m.textContent = monthName(d.getMonth());
         const dd = document.createElement("b");
         dd.textContent = d.getDate();
         c.append(m, dd);
-        c.title = `${label(day, true)} ${played ? L(`참석 (${played}경기)`, `present (${played} game${played === 1 ? "" : "s"})`) : L("불참", "absent")}`;
+        c.title = `${label(day, true)} ${played ? L(`출석 (${played}경기 출전)`, `present (${played} game${played === 1 ? "" : "s"})`) : came ? L("출석만", "attended only") : L("불참", "absent")}`;
         c.setAttribute("aria-label", c.title);
       }
       strip.append(c);
@@ -3035,7 +3105,7 @@
       const range = document.createElement("span");
       range.textContent = `${label(dates[0], true)} → ${label(dates[dates.length - 1], true)}`;
       const sum = document.createElement("b");
-      sum.textContent = L(`최근 모임 ${dates.length}번 중 ${hit}번 참석`, `Attended ${hit} of the last ${dates.length} meetings`);
+      sum.textContent = L(`최근 모임 ${dates.length}번 중 ${hit}번 출석`, `Attended ${hit} of the last ${dates.length} meetings`);
       meta.append(sum, range);
     } else {
       meta.textContent = recentTeamGames(1).length
@@ -3044,7 +3114,7 @@
     }
     const legend = document.createElement("div");
     legend.className = "legend";
-    legend.innerHTML = `<span><i class="c in"></i>${L("참석 (그날 1경기 이상)", "Present (1+ game that day)")}</span><span><i class="c out"></i>${L("불참", "Absent")}</span>`;
+    legend.innerHTML = `<span><i class="c in"></i>${L("출석 (출석만 포함)", "Present (incl. attended only)")}</span><span><i class="c out"></i>${L("불참", "Absent")}</span>`;
     wrap.append(meta, strip, legend);
     td.append(wrap);
     tr.append(td);
@@ -3844,7 +3914,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 113; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 114; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
