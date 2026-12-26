@@ -1383,7 +1383,7 @@
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    toast(L("파일로 저장했습니다. 휴대폰은 '다운로드' 또는 '파일' 앱에서 찾을 수 있습니다.", "Saved. On a phone, look in the Downloads or Files app."));
+    toast(L("'다운로드'에 저장했습니다.", "Saved to Downloads."), 1500); // 휴대폰은 브라우저 저장 알림도 따로 뜨므로 짧게
   }
 
   async function shareShot() {
@@ -2866,6 +2866,8 @@
   // (출석체크 방식은 1경기 칸 하나에만 기록하므로 구분된다)
   function isGameDay(date, ids) {
     if (S.days.get(date)?.byGame?.[S.team]) return true; // 경기별 출석체크 화면에서 입력한 날
+    // "출석만"은 경기별 출석체크에서만 누르므로, 있으면 나머지는 뛴 것으로 정리한 날이다
+    if (ids.some((id) => isInOnly(date, id))) return true;
     // 표시가 없는 예전 기록은 기록 모양으로 짐작한다
     return ids.some((id) => GAMES.some((g) => (g > 1 && attended(date, id, g)) || isSub(date, id, g)));
   }
@@ -2888,7 +2890,7 @@
       const cells = dates.map((d) => {
         const played = GAMES.filter((g) => attended(d, id, g)).length;
         const subs = GAMES.filter((g) => isSub(d, id, g)).length;
-        return { played, subs };
+        return { played, subs, only: isInOnly(d, id) };
       });
       return {
         id, name: m.name, cells,
@@ -2926,13 +2928,13 @@
         const d = dates[i];
         const h = held.get(d) || 1;
         const td = document.createElement("td");
-        td.className = "c num";
+        td.className = "c num" + (c.only ? " only" : "");
         // 그날 진행 경기 중 뛴 비율로 칸 색 진하기 (0~4단계)
         td.dataset.lv = c.played ? String(Math.max(1, Math.min(4, Math.round((c.played / h) * 4)))) : "0";
-        td.innerHTML = c.played ? `${c.played}${c.subs ? '<i class="sub-dot"></i>' : ""}` : "·";
+        td.innerHTML = c.played ? `${c.played}${c.subs ? '<i class="sub-dot"></i>' : ""}` : c.only ? "-" : "·"; // 출석만은 회색 칸에 "-", 불참은 "·"
         td.title = `${label(d, true)} ${c.played
           ? L(`${c.played}/${held.get(d)}경기${c.subs ? ` (교체 ${c.subs})` : ""}`, `${c.played}/${held.get(d)} games${c.subs ? ` (${c.subs} as sub)` : ""}`)
-          : L("불참", "absent")}`;
+          : c.only ? L("출석만", "attended only") : L("불참", "absent")}`;
         tr.append(td);
       });
       const pct = totalHeld ? Math.round((r.games / totalHeld) * 100) : 0;
@@ -3914,7 +3916,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 114; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 115; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }

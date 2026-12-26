@@ -2097,3 +2097,6 @@ table.gs { width: 100%; border-collapse: collapse; font-size: .88rem; }
 .att td.name .only-btn[aria-pressed="true"] { background: #5d6f64; border-color: #5d6f64; color: #fff; font-weight: 700; }
 .att td.name .only-btn.off { border-color: var(--line); color: var(--muted); }
 .att-sub-tip + .att-sub-tip { margin-top: 4px; }
+/* 경기별 출전 표의 "출석만" 칸: 버튼과 같은 회색에 "-" */
+.gs td.c.only, .gs-key { background: #5d6f64; color: #fff; }
+.gs-key { display: inline-block; min-width: 20px; border-radius: 3px; text-align: center; font-weight: 700; line-height: 1.35; }
