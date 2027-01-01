@@ -226,6 +226,19 @@
   const MAX_MEMBERS = 2000;
   const MAX_BACKUP_BYTES = 5 * 1024 * 1024;
   const OPP_MAX = 20; // 상대팀 이름 최대 글자 수
+  // 포지션 배치의 선수 메모 길이: 영어·숫자 12자, 한글 8자 (한글은 폭이 넓어 1.5자로 센다. 이름 아래 한 줄에 들어가는 길이)
+  const MEMO_MAX = 12;
+  const memoTidy = (v) => String(v || "").replace(/\s+/g, " ").trim();
+  function memoCut(s) {
+    let n = 0, out = "";
+    for (const ch of s) {
+      n += ch.codePointAt(0) > 0x10ff ? 1.5 : 1;
+      if (n > MEMO_MAX) break;
+      out += ch;
+    }
+    return out;
+  }
+  const cleanMemo = (v) => memoCut(memoTidy(v)).trim();
 
   // 저장소·백업 파일에서 읽은 값을 검사해 메모리 형식으로 바꾼다. 형식이 아니면 null
   function parseData(o) {
@@ -267,6 +280,11 @@
           for (let i = 0; i < 11; i++) {
             const mid = lu.pos?.[`s${i}`];
             if (members.has(mid)) out.pos[`s${i}`] = mid;
+          }
+          // 선수 메모: 이 경기에 배치된 회원 것만
+          for (const mid of Object.values(out.pos)) {
+            const memo = typeof lu.memo?.[mid] === "string" ? cleanMemo(lu.memo[mid]) : "";
+            if (memo) (out.memo ||= {})[mid] = memo;
           }
           (day.lineup[t] ||= {})[`g${g}`] = out;
         }
@@ -394,6 +412,15 @@
     if (!day) return;
     for (const [mid, gs] of Object.entries(day.att)) if (!Object.keys(gs).length) delete day.att[mid];
     for (const [t, games] of Object.entries(day.lineup)) if (!Object.keys(games).length) delete day.lineup[t];
+    // 선수 메모: 그 경기 배치에서 빠진 회원의 메모는 함께 지운다
+    for (const games of Object.values(day.lineup)) {
+      for (const lu of Object.values(games)) {
+        if (!lu.memo) continue;
+        const placed = new Set(Object.values(lu.pos || {}));
+        for (const mid of Object.keys(lu.memo)) if (!placed.has(mid)) delete lu.memo[mid];
+        if (!Object.keys(lu.memo).length) delete lu.memo;
+      }
+    }
     // 경기별 표시: 그 팀 기록(출석·포지션)이 남지 않으면 함께 지운다
     if (day.byGame) {
       for (const t of Object.keys(day.byGame)) {
@@ -505,6 +532,15 @@
     const lu = lineupEntry(date, team, g, formation);
     if (name) lu.opp = name;
     else delete lu.opp;
+  }
+
+  // 선수 메모 ("PK전담" 등): 그 경기에 배치된 회원에게 붙는다. 자리를 옮기면 따라가고, 비우면 지운다
+  function dbSetMemo(date, team, g, mid, memo) {
+    const lu = S.days.get(date)?.lineup?.[team]?.[`g${g}`];
+    if (!lu || !Object.values(lu.pos).includes(mid)) return;
+    if (memo) (lu.memo ||= {})[mid] = memo;
+    else if (lu.memo) delete lu.memo[mid];
+    tidyDay(date);
   }
 
   function newId() {
@@ -779,8 +815,8 @@
     }
     return done;
   }
-  // 출석 칸에 길게 누르기를 붙인다. 길게 눌렀으면 손을 뗄 때 오는 클릭은 무시한다
-  function bindCellPress(b, mid, g) {
+  // 누르기(onTap)와 길게 누르기(onHold)를 붙인다. 길게 눌렀으면 손을 뗄 때 오는 클릭은 무시한다
+  function bindPress(b, onTap, onHold) {
     let timer = null, start = null, held = false;
     const cancel = () => { clearTimeout(timer); timer = null; };
     b.addEventListener("pointerdown", (e) => {
@@ -792,8 +828,7 @@
         timer = null;
         held = true;
         try { navigator.vibrate?.(20); } catch (err) { /* 진동 없음 */ }
-        try { localStorage.setItem(SUB_HINT_KEY, "1"); } catch (err) { /* 무시 */ }
-        setSub(mid, g, !isSub(S.date, mid, g));
+        onHold();
       }, LONG_PRESS_MS);
     });
     // 손가락이 움직이면 (화면 스크롤) 길게 누르기 취소
@@ -804,7 +839,14 @@
     b.addEventListener("contextmenu", (e) => e.preventDefault());
     b.addEventListener("click", (e) => {
       if (held) { held = false; e.preventDefault(); return; }
-      toggleCell(mid, g);
+      onTap();
+    });
+  }
+  // 출석 칸: 누르면 출석/해제, 길게 누르면 교체
+  function bindCellPress(b, mid, g) {
+    bindPress(b, () => toggleCell(mid, g), () => {
+      try { localStorage.setItem(SUB_HINT_KEY, "1"); } catch (err) { /* 무시 */ }
+      setSub(mid, g, !isSub(S.date, mid, g));
     });
   }
   function setSub(mid, g, sub, slots = []) {
@@ -833,7 +875,45 @@
       const v = base.pos?.[`s${i}`];
       return v && S.members.get(v)?.team === t ? v : null;
     });
-    return { formation, slots, opp: base.opp || "" };
+    return { formation, slots, opp: base.opp || "", memo: base.memo || {} };
+  }
+
+  // ---------- 선수 메모 (배치한 선수를 길게 눌러 넣는다) ----------
+  let memoFor = null; // 메모 창을 연 대상 {date, team, g, mid}
+  function openMemo(mid, pos) {
+    if (guardPast()) return;
+    memoFor = { date: S.date, team: S.team, g: S.lineupGame, mid };
+    $("memoTitle").textContent = L(`${memberName(mid)} (${pos}) 메모`, `Note for ${memberName(mid)} (${pos})`);
+    $("memoInput").maxLength = MEMO_MAX;
+    $("memoInput").value = lineupOf(S.date, S.lineupGame).memo[mid] || "";
+    $("memoModal").hidden = false;
+    document.body.classList.add("modal-open");
+    // 누르고 있는 동안 포커스를 주면 휴대폰 자판이 안 뜰 수 있어 손을 뗀 뒤에 준다
+    const focus = () => {
+      window.removeEventListener("pointerup", focus, true);
+      window.removeEventListener("pointercancel", focus, true);
+      setTimeout(() => { if (!$("memoModal").hidden) { $("memoInput").focus(); $("memoInput").select(); } }, 0);
+    };
+    window.addEventListener("pointerup", focus, true);
+    window.addEventListener("pointercancel", focus, true);
+  }
+  function closeMemo() {
+    memoFor = null;
+    $("memoInput").blur();
+    $("memoModal").hidden = true;
+    document.body.classList.remove("modal-open");
+  }
+  function saveMemo() {
+    if (!memoFor) return;
+    const { date, team, g, mid } = memoFor;
+    const raw = memoTidy($("memoInput").value);
+    const memo = cleanMemo(raw);
+    // 한글 조합 중에는 입력 칸에서 자르지 않으므로, 저장하며 줄었으면 알려 준다
+    const cut = memo !== raw ? L(`길어서 "${memo}"까지만 저장했습니다.`, `Too long. Saved as "${memo}".`) : null;
+    const before = S.days.get(date)?.lineup?.[team]?.[`g${g}`]?.memo?.[mid] || "";
+    closeMemo();
+    if (memo !== before) write(() => dbSetMemo(date, team, g, mid, memo), memo ? cut : L("메모를 지웠습니다.", "Note removed."));
+    else if (cut) toast(cut);
   }
 
   function setOpponent(raw) {
@@ -921,7 +1001,7 @@
 
   async function drawLineupImage() {
     const g = S.lineupGame;
-    const { formation, slots } = lineupOf(S.date, g);
+    const { formation, slots, memo } = lineupOf(S.date, g);
     const spots = FORMATIONS[formation];
 
     const W = 1080, PAD = 22, TW = W - PAD * 2;
@@ -1052,8 +1132,11 @@
     const darkText = { gk: "#2b2100", def: css.getPropertyValue("--pos-def-fg").trim() || "#17320a" };
     c.textAlign = "center";
     spots.forEach(([pos, px, py], i) => {
-      const cx = X + (PW * px) / 100, cy = Y + (PH * py) / 100;
       const mid = slots[i];
+      const note = mid ? memo[mid] : "";
+      const MEMO_H = 46;
+      // 메모가 있으면 그만큼 위로 올려 아래 선수와 겹치지 않게 (골키퍼는 메모를 옆에 두므로 그대로)
+      const cx = X + (PW * px) / 100, cy = Y + (PH * py) / 100 - (note && i !== 0 ? MEMO_H : 0);
       const role = posRole(pos);
       const R = 62;
       c.beginPath();
@@ -1104,6 +1187,19 @@
       c.fill();
       c.fillStyle = mid ? "#ffffff" : "rgba(255,255,255,.7)";
       c.fillText(name, cx, by + bh / 2 + 2, 250);
+
+      // 선수 메모: 이름 아래 작게 (골키퍼는 아래에 자리가 없어 동그라미 오른쪽에)
+      if (note) {
+        c.font = `700 32px ${BODY}`;
+        const mw = c.measureText(note).width + 22, mh = MEMO_H - 4;
+        const mx = i === 0 ? cx + R + 12 : cx - mw / 2;
+        const my = i === 0 ? cy - mh / 2 : by + bh + 4;
+        round(mx, my, mw, mh, 8);
+        c.fillStyle = "rgba(0,0,0,.72)";
+        c.fill();
+        c.fillStyle = "#ffe08a";
+        c.fillText(note, mx + mw / 2, my + mh / 2 + 2);
+      }
     });
 
     // 바닥 글씨
@@ -2150,7 +2246,7 @@
     const games = visibleGames();
     if (!games.includes(S.lineupGame)) { S.lineupGame = games[games.length - 1]; S.pickSlot = null; }
     const g = S.lineupGame;
-    const { formation, slots } = lineupOf(S.date, g);
+    const { formation, slots, memo } = lineupOf(S.date, g);
     const spots = FORMATIONS[formation];
 
     const tabs = $("gameTabs");
@@ -2221,11 +2317,22 @@
       nm.className = "nm";
       nm.textContent = mid ? memberName(mid) : L("선택", "Pick");
       b.append(dot, nm);
-      b.addEventListener("click", () => {
+      if (mid && memo[mid]) {
+        const mm = document.createElement("span");
+        mm.className = "memo";
+        mm.textContent = memo[mid];
+        b.classList.add("has-memo");
+        b.setAttribute("aria-label", `${b.getAttribute("aria-label")}, ${memo[mid]}`);
+        b.append(mm);
+      }
+      const tap = () => {
         if (S.pickSlot !== i && guardPast()) return; // 지난 날짜는 잠금을 풀어야 회원을 고를 수 있다
         S.pickSlot = S.pickSlot === i ? null : i;
         renderLineup();
-      });
+      };
+      // 선수가 있는 자리는 길게 누르면 메모
+      if (mid) bindPress(b, tap, () => openMemo(mid, pos));
+      else b.addEventListener("click", tap);
       field.append(b);
     });
 
@@ -2245,12 +2352,26 @@
 
     if (S.pickSlot === null || S.pickSlot >= spots.length) {
       S.pickSlot = null;
-      const p = document.createElement("div");
-      p.className = "picker-empty";
-      p.textContent = activeMembers().length
-          ? L("구장에서 포지션 동그라미를 누르면 여기서 회원을 고를 수 있습니다. 회원을 넣으면 다음 빈 자리로 자동으로 넘어갑니다.",
-              "Tap a position circle on the pitch to pick a member here. After you place someone, it moves on to the next empty spot.")
-          : L("먼저 회원 관리에서 회원을 추가해 주세요.", "First add members in the Members tab.");
+      const has = activeMembers().length > 0;
+      const p = document.createElement(has ? "ul" : "div");
+      p.className = "picker-empty" + (has ? " tips" : "");
+      if (has) {
+        // [동작, 결과] 한 줄에 하나씩
+        const tips = [
+          [L("동그라미 누르기", "Tap a circle"), L("회원 선택", "pick a member")],
+          [L("회원 배치", "Place a member"), L("다음 빈 자리로 이동", "next empty spot")],
+          [L("선수 길게 누르기", "Hold a player"), L("메모 입력", "add a note")],
+        ];
+        for (const [act, res] of tips) {
+          const li = document.createElement("li");
+          const b = document.createElement("b");
+          b.textContent = act;
+          li.append(b, ` → ${res}`);
+          p.append(li);
+        }
+      } else {
+        p.textContent = L("먼저 회원 관리에서 회원을 추가해 주세요.", "First add members in the Members tab.");
+      }
       picker.append(sum, p);
       return;
     }
@@ -3596,6 +3717,18 @@
   $("importBtn").addEventListener("click", () => { $("importFile").value = ""; $("importFile").click(); });
   $("importFile").addEventListener("change", (e) => { const f = e.target.files?.[0]; if (f) importBackupFile(f); });
   $("pasteBtn").addEventListener("click", openPaste);
+  $("memoCancel").addEventListener("click", closeMemo);
+  $("memoOk").addEventListener("click", saveMemo);
+  // 넘치는 글자는 바로 자른다 (한글 조합 중에는 건드리지 않는다)
+  const trimMemoInput = (e) => {
+    if (e.isComposing) return;
+    const el = $("memoInput"), cut = memoCut(el.value);
+    if (cut !== el.value) el.value = cut;
+  };
+  $("memoInput").addEventListener("input", trimMemoInput);
+  $("memoInput").addEventListener("compositionend", () => setTimeout(() => trimMemoInput({}), 0));
+  $("memoInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); saveMemo(); } });
+  $("memoModal").addEventListener("pointerdown", (e) => { if (e.target === $("memoModal")) closeMemo(); });
   $("pasteClose").addEventListener("click", closePaste);
   $("pasteCancel").addEventListener("click", closePaste);
   $("pasteOk").addEventListener("click", applyPaste);
@@ -3609,6 +3742,7 @@
     if (!$("askModal").hidden) closeAsk(false);
     else if (!$("backupModal").hidden) closeBackup();
     else if (!$("pasteModal").hidden) closePaste();
+    else if (!$("memoModal").hidden) closeMemo();
   });
 
   // ---------- 설정: 언어 · 화면 모드 ----------
@@ -3916,7 +4050,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 115; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 116; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
@@ -4036,6 +4170,7 @@
     if (!$("imgModal").hidden) { closeImageModal(); return true; }
     if (!$("backupModal").hidden) { closeBackup(); return true; }
     if (!$("pasteModal").hidden) { closePaste(); return true; }
+    if (!$("memoModal").hidden) { closeMemo(); return true; }
     if (!$("setModal").hidden) { closeSettings(); return true; }
     if (!$("calModal").hidden) { closeCalendar(); return true; }
     if (S.pickSlot !== null) { S.pickSlot = null; renderLineup(); return true; }

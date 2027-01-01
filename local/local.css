@@ -2100,3 +2100,38 @@ table.gs { width: 100%; border-collapse: collapse; font-size: .88rem; }
 /* 경기별 출전 표의 "출석만" 칸: 버튼과 같은 회색에 "-" */
 .gs td.c.only, .gs-key { background: #5d6f64; color: #fff; }
 .gs-key { display: inline-block; min-width: 20px; border-radius: 3px; text-align: center; font-weight: 700; line-height: 1.35; }
+
+/* 구장 아래 안내: 한 줄에 하나씩 */
+.picker-empty.tips { margin: 0; padding: 4px 0 10px 18px; display: grid; gap: 4px; line-height: 1.45; }
+.picker-empty.tips b { color: var(--fg); font-weight: 600; }
+
+/* ---- 포지션 배치: 선수 메모 (길게 눌러 넣는다) ---- */
+.slot { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.slot .memo {
+  font-size: .68rem;
+  font-weight: 700;
+  line-height: 14px;
+  margin-top: -2px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: #000000a6;
+  color: #ffe08a;
+  white-space: nowrap;
+}
+/* 메모 높이만큼 위로 올려 아래 선수와 겹치지 않게 한다 */
+.slot.has-memo { transform: translate(-50%, calc(-50% - 7.5px)); }
+/* 골키퍼는 아래에 자리가 없어 동그라미 오른쪽에 */
+.slot.gk.has-memo { transform: translate(-50%, -50%); }
+.slot.gk .memo { position: absolute; left: calc(50% + 29px); top: 14px; margin: 0; }
+body.picking .slot .memo { font-size: .6rem; line-height: 12px; padding: 0 3px; }
+@media (max-width: 860px) { body.picking .slot.gk .memo { left: calc(50% + 19px); top: 9px; } }
+.memo-input {
+  width: 100%;
+  font: inherit;
+  font-size: 16px; /* 16px보다 작으면 아이폰이 화면을 확대한다 */
+  background: var(--surface-2);
+  color: var(--fg);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+}
