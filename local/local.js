@@ -135,7 +135,11 @@
     for (const [id, m] of S.members) if (id !== exceptId && m.active && m.name === name) return m;
     return null;
   }
-  function memberName(id) { return S.members.get(id)?.name || L("(삭제된 회원)", "(deleted member)"); }
+  // 용병: 포지션 배치에만 들어가는 자리 채우기용 선수. 회원이 아니라서 출석·요약·통계에는 나오지 않는다.
+  // 한 경기에 여러 명 넣을 수 있게 "@g1"~"@g11"로 구분한다 (회원 id에는 @를 쓸 수 없어 겹치지 않는다)
+  const GUEST_IDS = Array.from({ length: 11 }, (_, i) => `@g${i + 1}`);
+  const isGuest = (id) => GUEST_IDS.includes(id);
+  function memberName(id) { if (isGuest(id)) return L("용병", "Guest"); return S.members.get(id)?.name || L("(삭제된 회원)", "(deleted member)"); }
   // 화면에 보이는 팀 이름 (회원 관리에서 바꿀 수 있음). 저장된 이름이 없으면 "믿음팀"/"Faith"처럼 기본값
   // 첫 팀 기본 이름 "팀1"은 영어 화면에서 "Team 1"로 보인다 (저장값은 그대로 "팀1")
   function tn(team) {
@@ -279,7 +283,7 @@
           if (typeof lu.opp === "string" && lu.opp.trim()) out.opp = lu.opp.trim().slice(0, OPP_MAX);
           for (let i = 0; i < 11; i++) {
             const mid = lu.pos?.[`s${i}`];
-            if (members.has(mid)) out.pos[`s${i}`] = mid;
+            if (members.has(mid) || isGuest(mid)) out.pos[`s${i}`] = mid;
           }
           // 선수 메모: 이 경기에 배치된 회원 것만
           for (const mid of Object.values(out.pos)) {
@@ -507,9 +511,12 @@
     return restoreInjuryIfUnplayed(m, mid, date);
   }
   function dbPlace(date, team, g, slot, mid, formation) {
-    if (mid && S.members.get(mid)?.team !== team) fail("wrong_team");
+    const guest = isGuest(mid);
+    if (mid && !guest && S.members.get(mid)?.team !== team) fail("wrong_team");
     const lu = lineupEntry(date, team, g, formation);
-    if (mid) {
+    if (guest) {
+      lu.pos[`s${slot}`] = mid; // 용병은 출석을 체크하지 않는다
+    } else if (mid) {
       healInjury(S.members.get(mid), date);
       for (const [s, v] of Object.entries(lu.pos)) if (v === mid) delete lu.pos[s];
       lu.pos[`s${slot}`] = mid;
@@ -873,7 +880,7 @@
     if (!FORMATIONS[formation]) formation = DEFAULT_FORMATION;
     const slots = FORMATIONS[formation].map((_, i) => {
       const v = base.pos?.[`s${i}`];
-      return v && S.members.get(v)?.team === t ? v : null;
+      return v && (isGuest(v) || S.members.get(v)?.team === t) ? v : null;
     });
     return { formation, slots, opp: base.opp || "", memo: base.memo || {} };
   }
@@ -1197,7 +1204,7 @@
       round(cx - bw / 2, by, bw, bh, 10);
       c.fillStyle = mid ? "rgba(0,0,0,.72)" : "rgba(0,0,0,0)";
       c.fill();
-      c.fillStyle = mid ? "#ffffff" : "rgba(255,255,255,.7)";
+      c.fillStyle = isGuest(mid) ? "#a9d4ff" : mid ? "#ffffff" : "rgba(255,255,255,.7)";
       c.fillText(name, cx, by + bh / 2 + 2, 250);
 
       // 선수 메모: 이름 아래 작게 (골키퍼는 아래에 자리가 없어 동그라미 오른쪽에)
@@ -2317,7 +2324,7 @@
     spots.forEach(([pos, x, y], i) => {
       const mid = slots[i];
       const b = document.createElement("button");
-      b.className = "slot" + (mid ? " filled" : "") + (i === 0 ? " gk" : "") + ` role-${posRole(pos)}`;
+      b.className = "slot" + (mid ? " filled" : "") + (isGuest(mid) ? " guest" : "") + (i === 0 ? " gk" : "") + ` role-${posRole(pos)}`;
       b.style.left = x + "%";
       b.style.top = y + "%";
       b.setAttribute("aria-pressed", S.pickSlot === i);
@@ -2445,6 +2452,21 @@
     const regulars = split ? all.filter(([id]) => isRegular(id)) : all;
     const rare = split ? all.filter(([id]) => !isRegular(id)) : [];
     const members = [...regulars.sort(order), ...rare.sort(order), ...injured.sort(order)];
+    // 맨 앞에 "+ 용병": 누를 때마다 이 자리에 용병을 한 명 넣는다 (출석·통계에는 안 들어감)
+    {
+      const b = document.createElement("button");
+      const here = isGuest(cur);
+      b.className = "pick guest" + (here ? " current" : "") + (here ? ` role-${posRole(spots[i][0])}` : "");
+      b.textContent = here ? L("용병", "Guest") : L("+ 용병", "+ Guest");
+      b.title = L("출석·통계에는 들어가지 않습니다", "Not counted in attendance or stats");
+      if (here) { const s = document.createElement("small"); s.textContent = spots[i][0]; b.append(s); }
+      b.addEventListener("click", () => {
+        if (here) return;
+        const free = GUEST_IDS.find((id) => !slots.includes(id));
+        if (free) placeMember(i, free);
+      });
+      list.append(b);
+    }
     for (const [id, m] of members) {
       if (rare.length && id === rare[0][0]) {
         const hr = document.createElement("div");
@@ -4062,7 +4084,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 117; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 118; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }

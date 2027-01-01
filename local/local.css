@@ -2101,6 +2101,12 @@ table.gs { width: 100%; border-collapse: collapse; font-size: .88rem; }
 .gs td.c.only, .gs-key { background: #5d6f64; color: #fff; }
 .gs-key { display: inline-block; min-width: 20px; border-radius: 3px; text-align: center; font-weight: 700; line-height: 1.35; }
 
+/* 용병: 포지션에만 들어가는 자리 채우기용 선수 */
+.pick.guest:not(.current) { border-style: dashed; border-color: #4a90d9; color: #2f6fb3; }
+:root[data-theme="dark"] .pick.guest:not(.current) { color: #a9d4ff; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pick.guest:not(.current) { color: #a9d4ff; } }
+.slot.guest .nm { color: #a9d4ff; }
+
 /* 구장 아래 안내: 한 줄에 하나씩 */
 .picker-empty.tips { margin: 0; padding: 4px 0 10px 18px; display: grid; gap: 4px; line-height: 1.45; }
 .picker-empty.tips b { color: var(--fg); font-weight: 600; }
