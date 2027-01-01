@@ -1018,12 +1018,22 @@
     let oneLine = !opp;
     let oSize = tSize, oppLines = [];
     if (opp) {
-      const s = fitFont(c, title + VS + opp, TW, 76, 56);
-      if (c.measureText(title + VS + opp).width <= TW) {
+      // 상대팀(VS 포함)은 우리 팀보다 작게: 제목 크기의 75%
+      const small = (s) => Math.round(s * 0.75);
+      const lineW = (s) => {
+        c.font = `700 ${s}px ${BODY}`;
+        const w = c.measureText(title).width;
+        c.font = `700 ${small(s)}px ${BODY}`;
+        return w + c.measureText(VS + opp).width;
+      };
+      let s = 76;
+      while (s > 56 && lineW(s) > TW) s -= 2;
+      if (lineW(s) <= TW) {
         oneLine = true;
-        tSize = oSize = s;
+        tSize = s;
+        oSize = small(s);
       } else {
-        oSize = fitFont(c, "VS " + opp, TW, 60, 44);
+        oSize = fitFont(c, "VS " + opp, TW, 54, 42);
         c.font = `700 ${oSize}px ${BODY}`;
         oppLines = wrapText(c, opp, TW - c.measureText("VS ").width).slice(0, 2);
       }
@@ -1055,13 +1065,15 @@
     c.textBaseline = "alphabetic";
     c.font = `700 ${tSize}px ${BODY}`;
     c.fillText(title, PAD, tY, TW);
+    const OPP_COLOR = "#ffb066"; // 상대팀 이름: 우리 팀(흰색)과 헷갈리지 않게 주황
     if (opp && oneLine) {
       // 경기 바로 옆에 빨간 "VS" + 상대팀
       let x = PAD + c.measureText(title).width;
+      c.font = `700 ${oSize}px ${BODY}`;
       c.fillStyle = "#ff5a4e";
       c.fillText(VS, x, tY);
       x += c.measureText(VS).width;
-      c.fillStyle = "#ffffff";
+      c.fillStyle = OPP_COLOR;
       c.fillText(opp, x, tY, W - PAD - x);
     } else if (opp) {
       // 다음 줄 왼쪽부터: 첫 줄 앞에 빨간 "VS"
@@ -1073,7 +1085,7 @@
           c.fillStyle = "#ff5a4e";
           c.fillText("VS ", PAD, y);
         }
-        c.fillStyle = "#ffffff";
+        c.fillStyle = OPP_COLOR;
         c.fillText(t, PAD + vsW, y, TW - vsW);
       });
     }
@@ -4050,7 +4062,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 116; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 117; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
