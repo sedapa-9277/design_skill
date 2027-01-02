@@ -110,6 +110,11 @@
                  : L(`${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일 (${wd(d.getDay())})`,
                      `${wd(d.getDay())}, ${MON_EN[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`);
   }
+  // 한 달 전 같은 날. 그달에 없는 날(3월 31일 → 2월 31일)이면 그달 마지막 날
+  function monthBefore(d) {
+    const last = new Date(d.getFullYear(), d.getMonth(), 0).getDate();
+    return new Date(d.getFullYear(), d.getMonth() - 1, Math.min(d.getDate(), last));
+  }
   function shiftDate(s, n) { const d = parseYmd(s); d.setDate(d.getDate() + n); return ymd(d); }
 
   function attended(date, mid, g) {
@@ -179,7 +184,17 @@
       req.onblocked = () => reject(new Error("blocked"));
     });
   }
-  function kvGet(key) {
+  // 저장소 연결이 끊겨 있으면(폰이 앱을 오래 재운 뒤 등) 한 번 다시 열고 시도한다
+  async function withDb(run) {
+    try { return await run(); } catch (e) {
+      if (!idb) throw e;
+      idb = await openDb();
+      return run();
+    }
+  }
+  function kvGet(key) { return withDb(() => kvGetOnce(key)); }
+  function kvSet(key, val) { return withDb(() => kvSetOnce(key, val)); }
+  function kvGetOnce(key) {
     if (!idb) {
       try {
         const v = localStorage.getItem(`${DB_NAME}:${key}`);
@@ -194,7 +209,7 @@
       } catch (e) { reject(e); }
     });
   }
-  function kvSet(key, val) {
+  function kvSetOnce(key, val) {
     if (!idb) {
       try { localStorage.setItem(`${DB_NAME}:${key}`, JSON.stringify(val)); return Promise.resolve(); }
       catch (e) { return Promise.reject(e); }
@@ -319,10 +334,15 @@
     if (!isActiveTeam(S.team)) switchToTeam(activeTeams()[0][0]);
   }
 
+  // 한 팀의 그날 포지션에 실제 내용(넣은 선수나 상대팀)이 있는지. 포메이션만 골라 둔 것은 모임으로 치지 않는다
+  function lineupFilled(games) {
+    return Object.values(games).some((lu) => lu.opp || Object.keys(lu.pos || {}).length);
+  }
   function countData(data) {
     let att = 0;
     for (const d of data.days.values()) for (const gs of Object.values(d.att)) att += Object.keys(gs).length;
-    return { members: data.members.size, days: data.days.size, att };
+    const days = [...data.days.values()].filter((d) => Object.keys(d.att).length || Object.values(d.lineup).some(lineupFilled)).length;
+    return { members: data.members.size, days, att };
   }
   const countText = (c) => L(`회원 ${c.members}명 · 모임 ${c.days}일 · 출석 ${c.att}건`,
     `${c.members} member${c.members === 1 ? "" : "s"} · ${c.days} day${c.days === 1 ? "" : "s"} · ${c.att} check-in${c.att === 1 ? "" : "s"}`);
@@ -336,8 +356,10 @@
   async function load() {
     try {
       try { idb = await openDb(); } catch (e) { idb = null; }
-      const parsed = parseData(await kvGet("data"));
-      applyData(parsed);
+      const raw = await kvGet("data");
+      applyData(parseData(raw));
+      seenRev = raw?.rev;
+      lastGood = raw ? JSON.stringify(raw) : null;
       try { S.lastBackup = (await kvGet("lastBackup")) || null; } catch (e) { S.lastBackup = null; }
       S.mode = "live";
       showNotice(idb ? "" : () => L("이 브라우저는 IndexedDB를 쓸 수 없어 임시 저장소에 저장합니다. 백업 파일을 자주 저장해 주세요.",
@@ -352,21 +374,55 @@
 
   // 저장에 실패하면 마지막으로 저장된 내용으로 되돌린다
   async function revert() {
-    try {
-      const parsed = parseData(await kvGet("data"));
-      applyData(parsed);
-    } catch (e) { /* 그대로 둔다 */ }
+    await saveChain; // 뒤이어 맡긴 저장이 있으면 그 결과까지 보고 되돌린다
+    let raw;
+    // 저장소를 읽지도 못하면 마지막으로 저장에 성공한 내용으로 (화면에만 남아 저장된 것처럼 보이지 않게)
+    try { raw = await kvGet("data"); } catch (e) { raw = lastGood ? JSON.parse(lastGood) : null; }
+    applyData(parseData(raw));
+    seenRev = raw?.rev;
     renderAll();
   }
 
   // ---------- 저장 (이 폰의 저장소에) ----------
   let saveChain = Promise.resolve();
+  let seenRev;          // 이 화면이 마지막으로 읽거나 저장한 내용의 표시 (저장할 때마다 바뀜)
+  let lastGood = null;  // 마지막으로 저장에 성공한 내용 (JSON 문자열)
+  let saving = 0, saveSeq = 0; // 저장 중인 개수, 지금까지 저장을 맡긴 횟수
   function persistData() {
-    const data = snapshot(); // 지금 상태를 바로 떠 두고, 저장은 순서대로 한 번에 하나씩
-    const p = saveChain.then(() => kvSet("data", data));
+    // 지금 상태를 바로 떠 두고, 저장은 순서대로 한 번에 하나씩
+    const text = JSON.stringify({ ...snapshot(), rev: newId() });
+    const data = JSON.parse(text);
+    saving++; saveSeq++;
+    const p = saveChain.then(() => kvSet("data", data)).then(
+      () => { saving--; seenRev = data.rev; lastGood = text; channel?.postMessage("saved"); },
+      (e) => { saving--; throw e; });
     saveChain = p.catch(() => {});
     return p;
   }
+
+  // ---------- 앱과 브라우저 등 두 곳에서 함께 열었을 때 ----------
+  // 저장은 전체를 통째로 하므로, 다른 창이 저장한 내용을 먼저 읽어 두지 않으면 서로의 기록을 지운다.
+  // 다른 창이 저장했다고 알려 오거나 이 화면으로 돌아왔을 때, 저장소 내용이 바뀌었으면 다시 읽는다
+  let channel = null;
+  try { channel = new BroadcastChannel("soccer-local-sync"); channel.onmessage = () => syncFromStore(); } catch (e) { /* 지원하지 않으면 돌아올 때만 확인 */ }
+  async function syncFromStore() {
+    if (S.mode !== "live" || saving) return;
+    const seq = saveSeq;
+    let raw;
+    try { raw = await kvGet("data"); } catch (e) { return; }
+    if (saving || seq !== saveSeq || !raw || raw.rev === seenRev) return; // 읽는 사이 이 창이 저장했으면 그것이 최신
+    const parsed = parseData(raw);
+    if (!parsed) return;
+    applyData(parsed);
+    seenRev = raw.rev;
+    lastGood = JSON.stringify(raw);
+    renderAll();
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    if (S.mode === "live" && shownToday !== ymd(new Date())) renderAll(); // 켜 둔 채 날짜가 바뀌었으면 "오늘"·잠금 표시를 새로
+    syncFromStore();
+  });
 
   function fail(code) { throw new Error(code); }
 
@@ -455,7 +511,11 @@
   // 이 날짜 체크로 부상이 풀렸는데, 그날 출석이 하나도 남지 않으면 아직 뛰지 않은 것이므로 다시 부상으로
   function restoreInjuryIfUnplayed(m, mid, date) {
     if (m.healedOn !== date) return false;
-    if (GAMES.some((g) => attended(date, mid, g))) return false;
+    const played = (d) => GAMES.some((g) => attended(d, mid, g));
+    if (played(date)) return false;
+    // 그 뒤 다른 날에 이미 뛰었으면 부상이 아니다. 그날 체크로 풀린 것으로 이어 둔다
+    const later = [...S.days.keys()].filter((d) => d > date && played(d)).sort()[0];
+    if (later) { m.healedOn = later; return false; }
     m.injured = true;
     delete m.healedOn;
     return true;
@@ -518,10 +578,11 @@
       lu.pos[`s${slot}`] = mid; // 용병은 출석을 체크하지 않는다
     } else if (mid) {
       healInjury(S.members.get(mid), date);
+      const moving = Object.values(lu.pos).includes(mid); // 이 경기 안에서 자리만 옮기면 교체 표시는 그대로
       for (const [s, v] of Object.entries(lu.pos)) if (v === mid) delete lu.pos[s];
       lu.pos[`s${slot}`] = mid;
       const gs = (S.days.get(date).att[mid] ||= {});
-      gs[`g${g}`] = true;
+      if (!(moving && gs[`g${g}`] === "sub")) gs[`g${g}`] = true;
       delete gs.in;
     } else {
       delete lu.pos[`s${slot}`];
@@ -673,10 +734,12 @@
   function dbDeleteTeamDay(date, team) {
     const day = S.days.get(date);
     if (!day) return;
-    for (const mid of Object.keys(day.att)) if (S.members.get(mid)?.team === team) delete day.att[mid];
+    const gone = Object.keys(day.att).filter((mid) => S.members.get(mid)?.team === team);
+    for (const mid of gone) delete day.att[mid];
     delete day.lineup[team];
     if (day.byGame) delete day.byGame[team];
     tidyDay(date);
+    for (const mid of gone) restoreInjuryIfUnplayed(S.members.get(mid), mid, date);
   }
 
   // 날짜 수정: from 날짜의 이 팀 출석과 포지션을 to 날짜로 옮긴다 (to에는 이 팀 기록이 없어야 한다)
@@ -701,14 +764,15 @@
   function dbClearTeamGame(date, team, g) {
     const day = S.days.get(date);
     if (!day) return 0;
-    let n = 0;
+    const gone = [];
     for (const [mid, gs] of Object.entries(day.att)) {
-      if (S.members.get(mid)?.team === team && gs[`g${g}`]) { delete gs[`g${g}`]; n++; }
+      if (S.members.get(mid)?.team === team && gs[`g${g}`]) { delete gs[`g${g}`]; gone.push(mid); }
     }
     const lu = day.lineup[team]?.[`g${g}`];
     if (lu) lu.pos = {};
     tidyDay(date);
-    return n;
+    for (const mid of gone) restoreInjuryIfUnplayed(S.members.get(mid), mid, date);
+    return gone.length;
   }
 
   // 팀 이름: 화면에 보이는 이름만 바꾼다 (기록은 믿음·소망·사랑 구분값으로 남는다)
@@ -725,6 +789,7 @@
   // 잠겨 있으면 안내하고 true (호출한 곳은 수정을 멈춘다)
   function guardPast() {
     if (!pastLocked()) return false;
+    if (shownToday !== ymd(new Date())) renderAll(); // 켜 둔 채 자정이 지났으면 숨어 있던 "수정" 버튼을 먼저 보여 준다
     toast(L("지난 날짜의 기록입니다. 위의 '수정' 버튼을 누른 뒤 고쳐 주세요.", "This is a past date. Tap the 'Edit' button above to make changes."));
     document.querySelectorAll("[data-edit-lock]").forEach((b) => {
       b.classList.remove("nudge");
@@ -1976,6 +2041,29 @@
     }
     return "";
   }
+  // 못 온다는 말. 분명한 말(불참·못 가요)은 늘 빼고, 사유(부상·출장 등)는 "참석·늦참"처럼 온다는 말이 함께 있으면 빼지 않는다
+  const OUT_SURE = /불참|미참|불가|결석|못|안\s*(?:가|감|갑|갈|와|옴|옵|올|나)|\b(?:absent|out|can['’]?t|cannot|won['’]?t|not\s+(?:coming|going|playing|available)|unavailable|no\s*show)\b/;
+  const OUT_WHY = /부상|다침|다쳐|다쳤|개인\s*(?:일정|사정|용무|일)|일정|출장|휴가|여행|병가|병원|입원|수술|아파|아픔|아픕|몸살|감기|독감|경조사|결혼식|장례|야근|근무|당직|쉽니다|쉴게|쉬어|쉼|\b(?:injured|injury|hurt|sick|ill|busy|trip|travel(?:l?ing)?|vacation|holiday|working|away)\b/;
+  const COMING = /참석|참가|참여|출석|가능|늦|지각|갑니다|갈게|회복|복귀|\b(?:late|coming|ok|recovered|back)\b/;
+  const saysOut = (note) => OUT_SURE.test(note) || (OUT_WHY.test(note) && !COMING.test(note));
+  // 이름 뒤와 괄호 속에 적힌 말 (이름의 글자·숫자 n개를 뺀 나머지)
+  function noteOf(line, n) {
+    const inside = (String(line).match(/\([^)]*\)|\[[^\]]*\]/g) || []).join(" ");
+    let c = 0, tail = "";
+    for (const ch of nameNorm(line)) {
+      if (c >= n) tail += ch;
+      else if (/[\p{L}\p{N}]/u.test(ch)) c++;
+    }
+    return `${inside} ${tail}`.toLowerCase();
+  }
+  // "[불참]" "부상자 2명" "참석:" 같은 제목 줄인지: "out" | "in" | null
+  function headKind(s) {
+    const t = String(s).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s*\d+\s*명?\s*$/, "").trim();
+    const word = t.replace(/\s*(?:자|인원|명단|회원|선수|list)$/, "").trim();
+    if (/^(?:불참|미참|미참석|불참석|참석\s*불가|불가|결석|부상|개인\s*(?:일정|사정)|출장|휴가|여행|병가|absent|out|injured|not coming|away)$/.test(word)) return "out";
+    if (/^(?:참석|참가|참여|출석|참석\s*확정|늦참|in|coming|attending)$/.test(word)) return "in";
+    return null;
+  }
   function parseRoster(text) {
     const memberByKey = new Map(); // key → [id…] (같은 key가 둘 이상이면 누구인지 모르므로 못 찾음으로)
     for (const [id, m] of S.members) {
@@ -1998,25 +2086,41 @@
     const already = [];    // [id] 이미 출석
     const missing = [];    // 못 찾은 이름 (적힌 그대로)
     const loose = new Map(); // id → 적힌 그대로 (이름 뒤에 다른 말이 붙어 있던 줄)
+    const out = new Map();   // id → 적힌 그대로 (못 온다고 적혀 있어 뺀 회원)
     const seenIds = new Set();
-    for (const raw of String(text).split(/[\r\n,，、]+/)) {
-      // 앞의 번호·목록 기호: "1.", "1)", "01 -", "①", "•", "-" 등
-      const line = raw.replace(/^[\s\d０-９①-⑳.)\]:：\-–—·•*#~>]+/u, "").trim();
-      const k = nameKey(line);
-      if (!k) continue;
-      const hit = lookup(k, line);
-      if (!hit || hit.ids.length !== 1) { if (!missing.includes(line)) missing.push(line); continue; }
-      const id = hit.ids[0];
-      if (seenIds.has(id)) continue;
-      seenIds.add(id);
-      if (hit.fuzzy) loose.set(id, line);
-      (attendedDay(S.date, id) ? already : found).push(id);
+    let outPart = false;     // "불참" 제목 아래를 읽는 중인지 (다음 "참석" 제목까지)
+    for (const row of String(text).split(/[\r\n]+/)) {
+      let body = row, rowOut = outPart;
+      // 제목 줄: "[불참]"이면 아래 줄이 모두, "불참: 홍길동, 이순신"이면 그 줄만 못 오는 사람
+      const kind = headKind(row);
+      if (kind) { outPart = kind === "out"; continue; }
+      const colon = row.match(/^([^:：\])>】]{1,14})[:：\])>】]+(.+)$/);
+      const rowKind = colon && headKind(colon[1]);
+      if (rowKind) { body = colon[2]; rowOut = rowKind === "out"; if (!rowOut) outPart = false; }
+      let last = null; // 같은 줄에서 바로 앞에 읽은 회원 ("홍길동, 부상"처럼 사유를 쉼표로 이어 쓴 경우)
+      for (const raw of body.split(/[,，、]+/)) {
+        // 앞의 번호·목록 기호: "1.", "1)", "01 -", "①", "•", "-" 등
+        const line = raw.replace(/^[\s\d０-９①-⑳.)\]:：\-–—·•*#~>]+/u, "").trim();
+        const k = nameKey(line);
+        if (!k) { if (last && saysOut(line)) out.set(last, `${S.members.get(last).name} ${line}`); continue; }
+        const hit = lookup(k, line);
+        if (!hit && last && saysOut(line)) { out.set(last, `${S.members.get(last).name}, ${line}`); continue; }
+        if (!hit || hit.ids.length !== 1) { if (!missing.includes(line)) missing.push(line); continue; }
+        const id = last = hit.ids[0];
+        if (rowOut || saysOut(noteOf(line, nameKey(S.members.get(id).name).length))) out.set(id, line);
+        if (seenIds.has(id)) continue;
+        seenIds.add(id);
+        if (hit.fuzzy) loose.set(id, line);
+        (attendedDay(S.date, id) ? already : found).push(id);
+      }
     }
-    return { found, already, missing, loose };
+    // 한 번이라도 못 온다고 적힌 회원은 뺀다 (이미 체크된 출석은 지우지 않는다)
+    const keep = (id) => !out.has(id);
+    return { found: found.filter(keep), already: already.filter(keep), missing, loose, out };
   }
 
   function renderPasteResult() {
-    const { found, already, missing, loose } = parseRoster($("pasteInput").value);
+    const { found, already, missing, loose, out } = parseRoster($("pasteInput").value);
     const who = (ids) => ids.map((id) => {
       const m = S.members.get(id);
       const team = m.team === S.team ? "" : ` <span class="pr-team">(${esc(tn(m.team))})</span>`;
@@ -2027,10 +2131,19 @@
     const parts = [];
     if (found.length) parts.push(`<p class="pr-ok"><span class="pr-label">${L(`체크할 회원 ${found.length}명`, `To check in: ${found.length}`)}</span> · ${who(found)}</p>`);
     if (already.length) parts.push(`<p><span class="pr-label">${L(`이미 출석 ${already.length}명`, `Already in: ${already.length}`)}</span> · ${who(already)}</p>`);
+    if (out.size) {
+      const list = [...out].map(([id, src]) => {
+        const name = S.members.get(id).name;
+        const was = attendedDay(S.date, id) ? L(" · 이미 출석됨", " · already in") : "";
+        const note = (src === name ? "" : `← ${esc(src)}`) + was;
+        return esc(name) + (note ? ` <span class="pr-team">${note}</span>` : "");
+      });
+      parts.push(`<p class="pr-out"><span class="pr-label">${L(`못 와서 뺀 회원 ${out.size}명`, `Left out (not coming): ${out.size}`)}</span> · ${list.join(", ")}</p>`);
+    }
     if (missing.length) parts.push(`<p class="pr-miss"><span class="pr-label">${L(`못 찾은 이름 ${missing.length}개`, `Not found: ${missing.length}`)}</span> · ${missing.map(esc).join(", ")}</p>`);
     $("pasteResult").innerHTML = parts.join("");
     // 읽은 이름이 하나라도 있으면 누를 수 있다 (새로 체크할 회원이 없으면 누를 때 이유를 알려 준다)
-    $("pasteOk").disabled = !(found.length || already.length || missing.length);
+    $("pasteOk").disabled = !(found.length || already.length || missing.length || out.size);
     $("pasteOk").textContent = found.length ? L(`${found.length}명 출석 체크`, `Check in ${found.length}`) : L("출석 체크", "Check in");
   }
 
@@ -2046,9 +2159,13 @@
     document.body.classList.remove("modal-open");
   }
   async function applyPaste() {
-    const { found, already, missing } = parseRoster($("pasteInput").value);
+    const { found, already, missing, out } = parseRoster($("pasteInput").value);
     // 새로 체크할 회원이 없으면 아무 일 없이 끝나지 않게 이유를 알려 준다
     if (!found.length) {
+      if (out.size && !already.length && !missing.length) {
+        toast(L(`체크할 회원이 없습니다.\n명단의 ${out.size}명 모두 못 온다고 적혀 있습니다.`, `No one to check in.\nAll ${out.size} are marked as not coming.`), 3500);
+        return;
+      }
       if (already.length && !missing.length) {
         closePaste();
         toast(L(`추가된 인원이 없습니다.\n붙여넣은 ${already.length}명 모두 이미 출석입니다.`, `No one added.\nAll ${already.length} are already checked in.`), 3500);
@@ -2068,7 +2185,8 @@
     await write(() => { for (const id of found) dbSetAttendance(date, id, [1], true); },
       (others ? L(`${found.length}명을 출석 체크했습니다 (다른 팀 ${others}명 포함).`, `Checked in ${found.length} (${others} from other teams).`)
              : L(`${found.length}명을 출석 체크했습니다.`, `Checked in ${found.length}.`))
-        + (already.length ? L(`\n이미 출석 ${already.length}명은 그대로입니다.`, `\n${already.length} already in, unchanged.`) : ""));
+        + (already.length ? L(`\n이미 출석 ${already.length}명은 그대로입니다.`, `\n${already.length} already in, unchanged.`) : "")
+        + (out.size ? L(`\n못 온다고 적힌 ${out.size}명은 뺐습니다.`, `\n${out.size} not coming, left out.`) : ""));
   }
 
   async function shareBackup() {
@@ -2864,7 +2982,7 @@
 
   // ---------- 날짜 기록 삭제 (선택한 날짜, 지금 팀만) ----------
   function teamHasLineup(date) {
-    return Object.values(S.days.get(date)?.lineup?.[S.team] || {}).length > 0;
+    return lineupFilled(S.days.get(date)?.lineup?.[S.team] || {});
   }
 
   function renderDeleteDay(peopleCount) {
@@ -3010,7 +3128,7 @@
     const d = parseYmd(date);
     if (S.period === "all") return true;
     if (S.period === "year") return d.getFullYear() === today.getFullYear();
-    if (S.period === "month") return d >= new Date(today.getFullYear(), today.getMonth() - 1, today.getDate()); // 최근 1개월 (한 달 전 같은 날부터)
+    if (S.period === "month") return d >= monthBefore(today); // 최근 1개월 (한 달 전 같은 날부터)
     if (S.period === "3m") return d >= new Date(today.getFullYear(), today.getMonth() - 2, 1);
     if (S.period === "range") return date >= S.rangeFrom && date <= S.rangeTo;
     return true;
@@ -3029,7 +3147,7 @@
   function renderGameStats() {
     const panel = $("gameStatsPanel");
     const today = new Date();
-    const from = ymd(new Date(today.getFullYear(), today.getMonth() - 1, today.getDate())); // 한 달 전 같은 날부터
+    const from = ymd(monthBefore(today)); // 한 달 전 같은 날부터
     // 끝은 정하지 않는다: 미리 입력한 앞으로의 모임 날짜도 위 출석 통계처럼 함께 보인다
     // 명단에서 뺀 회원 기록도 그날 진행 경기 수에는 넣는다 (표에는 지금 명단만)
     const allIds = teamMembers(true).map(([id]) => id);
@@ -3458,7 +3576,9 @@
   }
 
   // 다시 그려도 보던 위치를 유지한다 (누른 버튼이 다시 그려지며 사라질 때 휴대폰에서 화면이 위로 튀는 것 방지)
+  let shownToday = null; // 마지막으로 그렸을 때의 오늘 날짜
   function renderAll() {
+    shownToday = ymd(new Date());
     const y = window.scrollY;
     const active = document.activeElement;
     const hadFocusInList = active && active !== document.body && (active.closest?.("#attBody, #rankBody, #memberList, #inactiveList, #field, #picker, #gameTabs"));
@@ -3663,7 +3783,7 @@
     if (S.period === "range" && !S.rangeFrom) {
       const today = new Date();
       S.rangeTo = ymd(today);
-      S.rangeFrom = ymd(new Date(today.getFullYear(), today.getMonth() - 1, today.getDate() + 1));
+      S.rangeFrom = shiftDate(ymd(monthBefore(today)), 1);
     }
     renderRange();
     renderStats();
@@ -4084,7 +4204,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 119; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 120; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }

@@ -993,6 +993,7 @@ body.modal-open { overflow: hidden; }
 .paste-result .pr-label { font-weight: 700; }
 .paste-result .pr-ok .pr-label { color: var(--pitch); }
 .paste-result .pr-miss .pr-label { color: var(--danger); }
+.paste-result .pr-out .pr-label { color: var(--muted); }
 .paste-result .pr-team { color: var(--muted); font-size: .78rem; }
 .img-wrap { min-height: 0; overflow: auto; display: grid; place-items: center; }
 .img-wrap img {
