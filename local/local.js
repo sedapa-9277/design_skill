@@ -4084,7 +4084,7 @@
   }
 
   // 앱 버전만 보여 준다 (폰에 업데이트가 들어왔는지 확인용)
-  const APP_VERSION = 118; // sw.js의 VERSION과 같게 올린다
+  const APP_VERSION = 119; // sw.js의 VERSION과 같게 올린다
   function renderSetInfo() {
     $("setInfo").textContent = L(`버전 ${APP_VERSION}`, `Version ${APP_VERSION}`);
   }
@@ -4163,7 +4163,7 @@
   $("quizClose").addEventListener("click", closeQuiz);
   $("quizModal").addEventListener("click", (e) => { if (e.target === $("quizModal")) closeQuiz(); });
   $("ossBtn").addEventListener("click", openOss);
-  // 리뷰 남기기: 안드로이드는 플레이 스토어 앱을 바로 열고(market://), 안 열리면 웹 페이지로.
+  // 별점 남기기: 안드로이드는 플레이 스토어 앱을 바로 열고(market://), 안 열리면 웹 페이지로.
   // 아이폰은 앱스토어에 없는 앱이므로 버튼을 숨긴다
   const PLAY_ID = "io.github.sedapa9277.bestlineup";
   const PLAY_WEB = `https://play.google.com/store/apps/details?id=${PLAY_ID}`;

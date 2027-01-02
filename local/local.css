@@ -1540,6 +1540,9 @@ body.locked #memberPanel .row-actions:has(.injury.on) .row-btn:not(.injury) { di
 .set-card .seg { display: flex; width: 100%; }
 .set-card .seg button { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 0; font-size: .95rem; }
 .set-info { margin: 0; font-size: .75rem; text-align: center; overflow-wrap: anywhere; }
+/* 별점 남기기: 다른 버튼과 구분되게 노란 별과 테두리 */
+.help-btn.rate-btn { border-color: #e0a800; font-weight: 700; }
+.help-btn.rate-btn svg { fill: #ffc62b; stroke: #e0a800; }
 .set-links { margin: 0; display: flex; justify-content: center; gap: 8px; font-size: .82rem; color: var(--muted); }
 .set-links a { color: var(--pitch); font-weight: 700; text-decoration: none; padding: 4px 2px; }
 .set-links a:hover { text-decoration: underline; }
